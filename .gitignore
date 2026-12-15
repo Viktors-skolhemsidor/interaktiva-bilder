@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Hemligheter och miljövariabler (ladda aldrig upp lösenord/API-nycklar!)
+.env
+.env.local
+.env.*.local
+
+# Beroenden och byggfiler
+node_modules/
+dist/
+build/
+.vite/
+.next/
+__pycache__/
+*.pyc
+.venv/
+
+# Loggar
+*.log
+npm-debug.log*
