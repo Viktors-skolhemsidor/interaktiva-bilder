@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Interaktiva bilder – Skapa & utforska</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Toppbar -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <div class="brand" title="Interaktiva bilder">
+          <span class="brand-icon" aria-hidden="true">◎</span>
+          <span class="brand-name">Interaktiva bilder</span>
+        </div>
+
+        <div class="project-title-wrap" id="projectTitleWrap">
+          <input
+            type="text"
+            id="projectTitleInput"
+            class="project-title-input"
+            value="Nytt projekt"
+            aria-label="Projektets namn"
+            placeholder="Namnge din bild..."
+          />
+          <span id="saveIndicator" class="save-indicator" title="Sparat lokalt på den här enheten">Sparat lokalt</span>
+        </div>
+      </div>
+
+      <div class="topbar-center" id="modeToggleWrap">
+        <div class="segmented-control" role="tablist" aria-label="Växla läge">
+          <button
+            type="button"
+            id="btnModeEdit"
+            class="seg-btn active"
+            role="tab"
+            aria-selected="true"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            Redigera
+          </button>
+          <button
+            type="button"
+            id="btnModePresent"
+            class="seg-btn"
+            role="tab"
+            aria-selected="false"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            Elevläge
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right" id="topbarActions">
+        <button type="button" id="btnProjects" class="btn btn-ghost" title="Hantera sparade projekt">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Mina bilder</span>
+        </button>
+
+        <div class="dropdown-wrap">
+          <button type="button" id="btnExportMenu" class="btn btn-secondary" aria-haspopup="true" aria-expanded="false">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Spara / Dela</span>
+          </button>
+          <div id="exportDropdown" class="dropdown-menu hidden" role="menu">
+            <button type="button" id="btnDownloadHtml" class="dropdown-item" role="menuitem">
+              <strong>Ladda ner som färdig webbsida (.html)</strong>
+              <small>En fil med bild och punkter – klar för GitHub Pages eller lokalt</small>
+            </button>
+            <button type="button" id="btnDownloadJson" class="dropdown-item" role="menuitem">
+              <strong>Spara projektfil (.json)</strong>
+              <small>Säkerhetskopia eller skicka till kollega för fortsatt redigering</small>
+            </button>
+            <button type="button" id="btnImportJson" class="dropdown-item" role="menuitem">
+              <strong>Öppna projektfil (.json)</strong>
+              <small>Läs in ett tidigare sparat projekt</small>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" id="btnPublish" class="btn btn-primary" title="Publicera till webben och få en delbar länk">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>Publicera</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Huvudyta -->
+    <main class="workspace" id="workspace">
+      <!-- Bildyta (vänster/mitten) -->
+      <section class="stage-column" aria-label="Interaktiv bildyta">
+        <!-- Verktygslist ovanför bilden -->
+        <div class="stage-toolbar" id="stageToolbar">
+          <div class="stage-hint" id="stageHint">
+            Klicka var som helst på bilden för att lägga till en punkt. Dra punkter för att flytta dem.
+          </div>
+          <div class="stage-controls">
+            <label class="toggle-chip" title="Visa rubriker intill punkterna">
+              <input type="checkbox" id="chkShowLabels" />
+              <span>Visa etiketter</span>
+            </label>
+            <button type="button" id="btnChangeBg" class="btn btn-secondary btn-sm">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Byt bakgrundsbild</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Elevlägets rubrik & progress -->
+        <div class="present-header hidden" id="presentHeader">
+          <div>
+            <h1 id="presentTitle" class="present-title"></h1>
+            <p id="presentDescription" class="present-desc"></p>
+          </div>
+          <div class="progress-pill" id="progressPill" aria-live="polite">
+            <span class="progress-dot"></span>
+            <span id="progressText">0 av 0 punkter utforskade</span>
+          </div>
+        </div>
+
+        <!-- Själva canvas-ytan -->
+        <div class="canvas-wrapper" id="canvasWrapper">
+          <!-- Tomt tillstånd / ladda upp bild -->
+          <div class="empty-stage" id="emptyStage">
+            <div class="dropzone" id="dropzone">
+              <div class="dropzone-icon" aria-hidden="true">
+                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              </div>
+              <h2>Välj en bakgrundsbild för att börja</h2>
+              <p>Släpp en bild här eller välj en fil från datorn (PNG, JPG, WebP eller SVG).</p>
+              <div class="dropzone-actions">
+                <button type="button" id="btnUploadBg" class="btn btn-primary btn-lg">
+                  Välj bild från datorn
+                </button>
+                <button type="button" id="btnLoadDemo" class="btn btn-secondary btn-lg">
+                  Testa biologiexempel (Ögat)
+                </button>
+              </div>
+              <div class="url-divider"><span>eller klistra in en bildlänk</span></div>
+              <form id="bgUrlForm" class="bg-url-form">
+                <input
+                  type="url"
+                  id="bgUrlInput"
+                  placeholder="https://exempel.se/bild.jpg"
+                  aria-label="Bildadress (URL)"
+                />
+                <button type="submit" class="btn btn-secondary">Hämta bild</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Aktiv bild med punkter -->
+          <div class="image-stage hidden" id="imageStage">
+            <div class="image-frame" id="imageFrame">
+              <img id="stageImage" class="stage-image" alt="Interaktiv bakgrundsbild" draggable="false" />
+              <div id="hotspotsLayer" class="hotspots-layer" aria-label="Interaktiva punkter"></div>
+            </div>
+          </div>
+
+          <!-- Zoom-kontroller -->
+          <div class="zoom-controls hidden" id="zoomControls" aria-label="Zooma bilden">
+            <button type="button" id="btnZoomOut" class="zoom-btn" title="Zooma ut (−)" aria-label="Zooma ut">−</button>
+            <button type="button" id="btnZoomReset" class="zoom-level" title="Återställ zoom (100%)">100%</button>
+            <button type="button" id="btnZoomIn" class="zoom-btn" title="Zooma in (+)" aria-label="Zooma in">+</button>
+          </div>
+        </div>
+
+        <!-- Guidad navigering i elevläge -->
+        <div class="present-footer hidden" id="presentFooter">
+          <button type="button" id="btnPrevHotspot" class="btn btn-secondary btn-sm">← Föregående punkt</button>
+          <span id="presentCounter" class="present-counter">Klicka på en punkt i bilden</span>
+          <button type="button" id="btnNextHotspot" class="btn btn-secondary btn-sm">Nästa punkt →</button>
+        </div>
+      </section>
+
+      <!-- Sidopanel (Redigerare i redigeringsläge) -->
+      <aside class="inspector" id="inspector" aria-label="Redigera punkter och inställningar">
+        <!-- Prio 1: Bakgrundsbild -->
+        <div class="inspector-section bg-section">
+          <div class="section-header">
+            <h3>1. Bakgrundsbild</h3>
+            <button type="button" id="btnClearBg" class="btn btn-ghost btn-xs hidden" title="Ta bort bakgrundsbilden">
+              Ta bort
+            </button>
+          </div>
+          <div class="bg-actions-row">
+            <button type="button" id="btnSidebarUploadBg" class="btn btn-primary btn-sm" style="flex:1;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span id="sidebarBgBtnLabel">Välj bild från datorn</span>
+            </button>
+            <button type="button" id="btnToggleSidebarUrl" class="btn btn-secondary btn-sm" title="Hämta bakgrundsbild via webblänk">
+              Länk
+            </button>
+          </div>
+          <form id="sidebarBgUrlForm" class="sidebar-url-form hidden">
+            <input type="url" id="sidebarBgUrlInput" class="input" placeholder="https://exempel.se/bild.jpg" aria-label="Bildadress" />
+            <button type="submit" class="btn btn-secondary btn-sm">Hämta</button>
+          </form>
+          <p class="bg-drop-hint">Du kan även släppa en bildfil direkt på bildytan eller klistra in med ⌘V.</p>
+          <div class="size-meter" id="sizeMeter" title="Projektets ungefärliga storlek (Firebases gratisplan har gräns på 950 KB per projekt)">
+            <div class="size-meter-row">
+              <span id="sizeMeterText">Storlek: 0 KB / 950 KB</span>
+              <span id="sizeMeterBadge" class="size-badge ok">Redo för molnet</span>
+            </div>
+            <div class="size-bar-track">
+              <div class="size-bar-fill" id="sizeBarFill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Projektbeskrivning -->
+        <div class="inspector-section compact">
+          <label class="field-label" for="projectDescInput">Kort instruktion till eleverna (valfritt)</label>
+          <input
+            type="text"
+            id="projectDescInput"
+            class="input"
+            placeholder="T.ex. Klicka på punkterna för att lära dig ögats delar"
+          />
+        </div>
+
+        <!-- Lista över punkter -->
+        <div class="inspector-section">
+          <div class="section-header">
+            <h3>2. Punkter (<span id="hotspotCount">0</span>)</h3>
+            <button type="button" id="btnAddCenterHotspot" class="btn btn-ghost btn-xs" title="Lägg till en punkt i mitten">
+              + Lägg till
+            </button>
+          </div>
+          <ul id="hotspotList" class="hotspot-list"></ul>
+          <p id="hotspotListEmpty" class="muted-note">
+            Inga punkter ännu. Klicka direkt på bilden för att placera din första punkt!
+          </p>
+        </div>
+
+        <!-- Redigera vald punkt -->
+        <div class="inspector-section editor-panel hidden" id="hotspotEditor">
+          <div class="section-header">
+            <h3>Redigera punkt</h3>
+            <div class="order-btns">
+              <button type="button" id="btnMoveUp" class="icon-btn" title="Flytta upp i listan" aria-label="Flytta upp">↑</button>
+              <button type="button" id="btnMoveDown" class="icon-btn" title="Flytta ner i listan" aria-label="Flytta ner">↓</button>
+              <button type="button" id="btnDeleteHotspot" class="icon-btn danger" title="Ta bort punkt" aria-label="Ta bort punkt">🗑</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="hsTitle">Rubrik</label>
+            <input type="text" id="hsTitle" class="input" placeholder="T.ex. Hornhinnan" />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="hsBody">Informationstext</label>
+            <textarea
+              id="hsBody"
+              class="textarea"
+              rows="4"
+              placeholder="Skriv förklaring eller fakta som visas när man klickar på punkten..."
+            ></textarea>
+          </div>
+
+          <!-- Synlig bild-sektion i punkten -->
+          <div class="field hs-image-box">
+            <div class="field-label-row">
+              <label class="field-label" style="margin:0;">Bild i inforutan (t.ex. närbild)</label>
+              <button type="button" id="btnRemoveHsImage" class="btn btn-ghost btn-xs hidden">Ta bort</button>
+            </div>
+            <div class="extra-image-controls">
+              <button type="button" id="btnUploadHsImage" class="btn btn-secondary btn-sm" style="flex:1;">
+                📷 Välj bild
+              </button>
+              <button type="button" id="btnToggleHsImageUrl" class="btn btn-secondary btn-sm" title="Länka in bild via URL (tar 0 KB)">
+                Bildlänk
+              </button>
+            </div>
+            <form id="hsImageUrlForm" class="sidebar-url-form hidden">
+              <input type="url" id="hsImageUrlInput" class="input" placeholder="https://exempel.se/globen.jpg" aria-label="Bildadress för punkten" />
+              <button type="submit" class="btn btn-secondary btn-sm">Lägg till</button>
+            </form>
+            <div class="hs-image-preview-wrap hidden" id="hsImagePreviewWrap">
+              <img id="hsImagePreview" class="hs-image-preview" alt="Förhandsvisning" />
+              <span id="hsImageKindTag" class="hs-image-kind-tag"></span>
+            </div>
+            <p class="field-micro-hint">Tips: Bildlänkar tar 0 KB. Du kan även klistra in en kopierad bild med ⌘V!</p>
+          </div>
+
+          <!-- Utseende -->
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label">Markörtyp</label>
+              <select id="hsMarkerType" class="select">
+                <option value="number">Siffra (1, 2, 3...)</option>
+                <option value="icon">Ikon</option>
+                <option value="plus">Plus (+)</option>
+              </select>
+            </div>
+            <div class="field" id="hsIconField">
+              <label class="field-label">Välj ikon</label>
+              <div class="icon-picker" id="iconPicker"></div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">Färg på punkten</label>
+            <div class="color-picker-row" id="colorPicker"></div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="hsPulse" checked />
+            <span>Mjuk pulserande ring runt punkten</span>
+          </label>
+
+          <hr class="divider" />
+
+          <!-- Extra länkar & YouTube -->
+          <details class="extra-details" id="extraMediaDetails">
+            <summary>Klickbar länk eller YouTube-video</summary>
+            <div class="extra-fields">
+              <div class="field">
+                <label class="field-label" for="hsYoutube">YouTube-länk (bäddas in i inforutan)</label>
+                <input type="url" id="hsYoutube" class="input" placeholder="https://www.youtube.com/watch?v=..." />
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="hsLinkUrl">Klickbar länk (valfri webbsida)</label>
+                <input type="url" id="hsLinkUrl" class="input" placeholder="https://..." />
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="hsLinkLabel">Text på länken</label>
+                <input type="text" id="hsLinkLabel" class="input" placeholder="T.ex. Läs mer här" />
+              </div>
+            </div>
+          </details>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Inforuta (Modal/Kort i elevläge & förhandsvisning) -->
+  <div id="infoModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
+    <div class="info-modal">
+      <div class="info-modal-header">
+        <div class="info-modal-badge" id="infoModalBadge">1</div>
+        <h2 id="infoModalTitle" class="info-modal-title"></h2>
+        <button type="button" id="btnCloseInfoModal" class="icon-btn" aria-label="Stäng">✕</button>
+      </div>
+      <div class="info-modal-body">
+        <img id="infoModalImage" class="info-modal-image hidden" alt="" />
+        <div id="infoModalVideo" class="info-modal-video hidden"></div>
+        <div id="infoModalText" class="info-modal-text"></div>
+        <a id="infoModalLink" class="info-modal-link hidden" target="_blank" rel="noopener noreferrer"></a>
+      </div>
+      <div class="info-modal-footer">
+        <button type="button" id="btnModalPrev" class="btn btn-ghost btn-sm">← Föregående</button>
+        <span id="infoModalStep" class="muted-small"></span>
+        <button type="button" id="btnModalNext" class="btn btn-primary btn-sm">Nästa →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mina projekt-modal -->
+  <div id="projectsModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="projectsModalTitle">
+    <div class="dialog-modal">
+      <div class="dialog-header">
+        <h2 id="projectsModalTitle">Mina interaktiva bilder</h2>
+        <button type="button" id="btnCloseProjects" class="icon-btn" aria-label="Stäng">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div class="projects-toolbar">
+          <button type="button" id="btnNewProject" class="btn btn-primary">+ Skapa ny bild</button>
+          <button type="button" id="btnNewDemo" class="btn btn-secondary">Öppna biologiexempel</button>
+        </div>
+        <div id="projectsGrid" class="projects-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Publicera-modal (redo för Firebase!) -->
+  <div id="publishModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="publishModalTitle">
+    <div class="dialog-modal">
+      <div class="dialog-header">
+        <h2 id="publishModalTitle">Publicera till webben</h2>
+        <button type="button" id="btnClosePublish" class="icon-btn" aria-label="Stäng">✕</button>
+      </div>
+      <div class="dialog-body" id="publishModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Helskärms-förstoring av närbild (Lightbox) -->
+  <div id="lightboxBackdrop" class="lightbox-backdrop hidden" role="dialog" aria-modal="true" aria-label="Förstorad bild">
+    <button type="button" id="btnCloseLightbox" class="lightbox-close" aria-label="Stäng förstoring">✕</button>
+    <img id="lightboxImage" class="lightbox-image" alt="" />
+  </div>
+
+  <!-- Dolda filväljare -->
+  <input type="file" id="fileBgInput" accept="image/*" class="hidden" />
+  <input type="file" id="fileHsImageInput" accept="image/*" class="hidden" />
+  <input type="file" id="fileJsonInput" accept="application/json,.json" class="hidden" />
+
+  <!-- Toast-meddelande -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
