@@ -99,6 +99,8 @@ export function createDemoProject() {
   return {
     id: 'demo_ogat',
     title: 'Ögats delar – Biologi',
+    subject: 'Biologi',
+    tags: ['Biologi', 'Människokroppen'],
     description: 'Klicka på punkterna i bilden för att upptäcka hur människans öga fungerar.',
     backgroundImage: svgDataUrl,
     showLabels: false,

@@ -11,10 +11,10 @@
     <!-- Toppbar -->
     <header class="topbar" id="topbar">
       <div class="topbar-left">
-        <div class="brand" title="Interaktiva bilder">
+        <button type="button" id="btnGoHome" class="brand brand-btn" title="Tillbaka till startsidan">
           <span class="brand-icon" aria-hidden="true">◎</span>
           <span class="brand-name">Interaktiva bilder</span>
-        </div>
+        </button>
 
         <div class="project-title-wrap" id="projectTitleWrap">
           <input
@@ -55,9 +55,14 @@
       </div>
 
       <div class="topbar-right" id="topbarActions">
-        <button type="button" id="btnProjects" class="btn btn-ghost" title="Hantera sparade projekt">
+        <button type="button" id="btnProjects" class="btn btn-ghost" title="Öppna mitt material och kollegors material">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-          <span>Mina bilder</span>
+          <span>Bibliotek</span>
+        </button>
+
+        <button type="button" id="btnAuth" class="btn btn-ghost" title="Logga in med ditt anonyma lärarkonto">
+          <span class="auth-dot" id="authDot" aria-hidden="true"></span>
+          <span id="authBtnLabel">Logga in</span>
         </button>
 
         <div class="dropdown-wrap">
@@ -88,7 +93,99 @@
       </div>
     </header>
 
-    <!-- Huvudyta -->
+    <!-- Startsida (Välkommen / Inloggning / Bibliotek) -->
+    <section id="homeView" class="home-view" aria-label="Startsida">
+      <div class="home-inner">
+        <!-- Utloggad startsida (endast inloggning – elever använder sin delade länk direkt) -->
+        <div id="homeGuest" class="home-guest-grid">
+          <div class="home-welcome">
+            <span class="home-eyebrow">Lärarverktyg</span>
+            <h1 class="home-title">Interaktiva bilder för lektion och skola</h1>
+            <p class="home-subtitle">
+              Skapa klickbara kartor, illustrationer och faktabilder med extra text, närbilder och film. Varje färdig bild får en egen unik länk som öppnas direkt utan inloggning.
+            </p>
+            <div class="guest-info-box">
+              <strong>Har du fått en delad länk?</strong>
+              <p>Öppna länken du fått från din lärare eller skola – då visas just den bilden direkt utan att du behöver logga in.</p>
+            </div>
+          </div>
+
+          <div class="home-login-card">
+            <h2>Logga in som lärare</h2>
+            <p class="muted-note" style="margin-bottom:16px;">
+              Logga in med ditt anonyma lärarkonto (t.ex. <strong>lärare1</strong>) för att skapa bilder och komma åt <em>Mitt material</em> och <em>Kollegors material</em>.
+            </p>
+            <form id="homeLoginForm" class="auth-form">
+              <div>
+                <label class="field-label" for="homeLoginUser">Lärarnamn</label>
+                <input type="text" id="homeLoginUser" class="input" placeholder="t.ex. lärare1" autocomplete="username" required />
+              </div>
+              <div>
+                <label class="field-label" for="homeLoginPass">Lösenord</label>
+                <input type="password" id="homeLoginPass" class="input" placeholder="Lösenord" autocomplete="current-password" required />
+              </div>
+              <div id="homeLoginError" class="auth-error hidden"></div>
+              <button type="submit" id="btnHomeLoginSubmit" class="btn btn-primary btn-lg" style="width:100%;">
+                Logga in
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Översikt (endast för inloggad lärare) -->
+        <div id="homeDashboard" class="home-dashboard hidden">
+          <div class="dashboard-header">
+            <div>
+              <h1 id="dashboardTitle" class="dashboard-title">Välkommen!</h1>
+              <p id="dashboardSubtitle" class="dashboard-subtitle">Välj en bild nedan eller skapa en ny.</p>
+            </div>
+            <div class="dashboard-header-actions">
+              <button type="button" id="btnHomeNewProject" class="btn btn-primary">
+                + Skapa ny bild
+              </button>
+              <button type="button" id="btnHomeNewDemo" class="btn btn-secondary">
+                Biologiexempel
+              </button>
+            </div>
+          </div>
+
+          <div class="home-tabs-bar">
+            <div class="home-tabs" role="tablist">
+              <button type="button" id="homeTabMine" class="lib-tab active" role="tab" aria-selected="true">
+                Mitt material
+              </button>
+              <button type="button" id="homeTabColleagues" class="lib-tab" role="tab" aria-selected="false">
+                Kollegors material
+              </button>
+            </div>
+            <div class="home-filter-bar">
+              <input
+                type="search"
+                id="homeSearchInput"
+                class="input"
+                placeholder="Sök titel, text eller tagg..."
+                aria-label="Sök bland bilder"
+              />
+              <select id="homeSortSelect" class="select" aria-label="Sortera bilder">
+                <option value="updated">Senast ändrad</option>
+                <option value="title">Namn (A–Ö)</option>
+                <option value="hotspots">Flest punkter</option>
+              </select>
+              <button type="button" id="btnHomeRefresh" class="btn btn-secondary btn-sm hidden" title="Hämta senaste från molnet">
+                Uppdatera
+              </button>
+            </div>
+          </div>
+
+          <!-- Dynamiska tagg-filterknappar (AND-logik + gråmarkering) -->
+          <div id="homeTagFilterBar" class="tag-filter-bar hidden" aria-label="Filtrera på taggar"></div>
+
+          <div id="homeProjectsGrid" class="projects-grid home-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Huvudyta (Redigerare & Elevläge) -->
     <main class="workspace" id="workspace">
       <!-- Bildyta (vänster/mitten) -->
       <section class="stage-column" aria-label="Interaktiv bildyta">
@@ -211,8 +308,23 @@
           </div>
         </div>
 
-        <!-- Projektbeskrivning -->
+        <!-- Taggar & elevinstruktion -->
         <div class="inspector-section compact">
+          <div class="field" style="margin-bottom:10px;">
+            <label class="field-label" for="projectTagInput">Taggar (ämne, tema, årskurs)</label>
+            <div id="projectTagChips" class="tag-chips-list"></div>
+            <div class="tag-input-row">
+              <input
+                type="text"
+                id="projectTagInput"
+                class="input"
+                list="tagSuggestions"
+                placeholder="Skriv tagg + Enter (t.ex. Biologi)"
+              />
+              <button type="button" id="btnAddProjectTag" class="btn btn-secondary btn-sm" title="Lägg till tagg">+</button>
+            </div>
+            <datalist id="tagSuggestions"></datalist>
+          </div>
           <label class="field-label" for="projectDescInput">Kort instruktion till eleverna (valfritt)</label>
           <input
             type="text"
@@ -362,20 +474,65 @@
     </div>
   </div>
 
-  <!-- Mina projekt-modal -->
+  <!-- Bibliotek-modal (Mitt material & Kollegors material) -->
   <div id="projectsModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="projectsModalTitle">
-    <div class="dialog-modal">
+    <div class="dialog-modal dialog-modal-wide">
       <div class="dialog-header">
-        <h2 id="projectsModalTitle">Mina interaktiva bilder</h2>
+        <h2 id="projectsModalTitle">Bibliotek</h2>
         <button type="button" id="btnCloseProjects" class="icon-btn" aria-label="Stäng">✕</button>
       </div>
+      <div class="library-tabs" role="tablist">
+        <button type="button" id="tabMyMaterial" class="lib-tab active" role="tab" aria-selected="true">
+          Mitt material
+        </button>
+        <button type="button" id="tabColleaguesMaterial" class="lib-tab" role="tab" aria-selected="false">
+          Kollegors material
+        </button>
+      </div>
       <div class="dialog-body">
-        <div class="projects-toolbar">
-          <button type="button" id="btnNewProject" class="btn btn-primary">+ Skapa ny bild</button>
-          <button type="button" id="btnNewDemo" class="btn btn-secondary">Öppna biologiexempel</button>
+        <!-- Verktygsrad för Mitt material -->
+        <div id="myMaterialToolbar" class="projects-toolbar">
+          <button type="button" id="btnNewProject" class="btn btn-primary btn-sm">+ Skapa ny bild</button>
+          <button type="button" id="btnNewDemo" class="btn btn-secondary btn-sm">Öppna biologiexempel</button>
+          <span id="myMaterialAuthHint" class="muted-small" style="margin-left:auto;"></span>
         </div>
+
+        <!-- Sök & sortering (för BÅDE Mitt material och Kollegors material) -->
+        <div class="projects-toolbar modal-filter-toolbar">
+          <input
+            type="search"
+            id="colleagueSearchInput"
+            class="input"
+            style="flex:1; min-width:180px;"
+            placeholder="Sök titel, text eller tagg..."
+            aria-label="Sök i biblioteket"
+          />
+          <select id="modalSortSelect" class="select" style="width:165px;" aria-label="Sortera bilder">
+            <option value="updated">Senast ändrad</option>
+            <option value="title">Namn (A–Ö)</option>
+            <option value="hotspots">Flest punkter</option>
+          </select>
+          <button type="button" id="btnRefreshColleagues" class="btn btn-secondary btn-sm hidden" title="Ladda om från molnet">
+            Uppdatera
+          </button>
+        </div>
+
+        <!-- Dynamiska tagg-filterknappar i modalen -->
+        <div id="modalTagFilterBar" class="tag-filter-bar hidden" aria-label="Filtrera på taggar"></div>
+
         <div id="projectsGrid" class="projects-grid"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Lärarinloggning-modal -->
+  <div id="authModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="dialog-modal" style="max-width: 430px;">
+      <div class="dialog-header">
+        <h2 id="authModalTitle">Lärarkonto</h2>
+        <button type="button" id="btnCloseAuth" class="icon-btn" aria-label="Stäng">✕</button>
+      </div>
+      <div class="dialog-body" id="authModalBody"></div>
     </div>
   </div>
 

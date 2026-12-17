@@ -1,6 +1,7 @@
 import {
   CLOUD_LIMIT_KB,
   compressImageFile,
+  escapeHtml,
   estimateProjectSizeKB,
   extractYoutubeId,
   generateId,
@@ -18,9 +19,14 @@ import {
 } from './storage.js';
 import {
   buildShareUrl,
+  deletePublishedProject,
+  fetchAllPublishedProjects,
   fetchPublishedProject,
   isCloudConfigured,
-  publishProjectToCloud
+  publishProjectToCloud,
+  signInTeacher,
+  signOutTeacher,
+  subscribeAuthState
 } from './firebase.js';
 import { downloadStandaloneHtml } from './exporter.js';
 
@@ -37,7 +43,27 @@ const PRESET_COLORS = [
 
 const PRESET_ICONS = ['i', '?', '★', '👁️', '🔬', '💡', '📍', '▶', '⚠️', '✨'];
 
+const DEFAULT_TAG_SUGGESTIONS = [
+  'Biologi',
+  'Människokroppen',
+  'Geografi',
+  'Historia',
+  'Fysik',
+  'Kemi',
+  'Matematik',
+  'Svenska',
+  'Engelska',
+  'Samhällskunskap',
+  'Bild',
+  'Teknik',
+  'Skolan',
+  'Åk 7',
+  'Åk 8',
+  'Åk 9'
+];
+
 const state = {
+  view: 'home', // 'home' | 'editor'
   project: null,
   mode: 'edit', // 'edit' | 'present'
   isSharedView: false,
@@ -48,7 +74,16 @@ const state = {
   zoom: 1,
   panX: 0,
   panY: 0,
-  suppressNextStageClick: false
+  suppressNextStageClick: false,
+  user: null, // { uid, email, label } | null
+  libraryTab: 'mine', // 'mine' | 'colleagues'
+  cloudProjects: [],
+  afterLoginAction: null,
+  selectedTagsByTab: {
+    mine: new Set(),
+    colleagues: new Set()
+  },
+  knownTags: [...DEFAULT_TAG_SUGGESTIONS]
 };
 
 // DOM-referenser
@@ -56,12 +91,40 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   app: $('app'),
+  btnGoHome: $('btnGoHome'),
+  homeView: $('homeView'),
+  homeGuest: $('homeGuest'),
+  homeDashboard: $('homeDashboard'),
+  homeLoginForm: $('homeLoginForm'),
+  homeLoginUser: $('homeLoginUser'),
+  homeLoginPass: $('homeLoginPass'),
+  homeLoginError: $('homeLoginError'),
+  btnHomeLoginSubmit: $('btnHomeLoginSubmit'),
+  dashboardTitle: $('dashboardTitle'),
+  dashboardSubtitle: $('dashboardSubtitle'),
+  btnHomeNewProject: $('btnHomeNewProject'),
+  btnHomeNewDemo: $('btnHomeNewDemo'),
+  homeTabMine: $('homeTabMine'),
+  homeTabColleagues: $('homeTabColleagues'),
+  homeSearchInput: $('homeSearchInput'),
+  homeSortSelect: $('homeSortSelect'),
+  btnHomeRefresh: $('btnHomeRefresh'),
+  homeTagFilterBar: $('homeTagFilterBar'),
+  homeProjectsGrid: $('homeProjectsGrid'),
+
   projectTitleInput: $('projectTitleInput'),
+  projectTagChips: $('projectTagChips'),
+  projectTagInput: $('projectTagInput'),
+  btnAddProjectTag: $('btnAddProjectTag'),
+  tagSuggestions: $('tagSuggestions'),
   projectDescInput: $('projectDescInput'),
   saveIndicator: $('saveIndicator'),
   btnModeEdit: $('btnModeEdit'),
   btnModePresent: $('btnModePresent'),
   btnProjects: $('btnProjects'),
+  btnAuth: $('btnAuth'),
+  authDot: $('authDot'),
+  authBtnLabel: $('authBtnLabel'),
   btnExportMenu: $('btnExportMenu'),
   exportDropdown: $('exportDropdown'),
   btnDownloadHtml: $('btnDownloadHtml'),
@@ -153,9 +216,21 @@ const els = {
 
   projectsModalBackdrop: $('projectsModalBackdrop'),
   btnCloseProjects: $('btnCloseProjects'),
+  tabMyMaterial: $('tabMyMaterial'),
+  tabColleaguesMaterial: $('tabColleaguesMaterial'),
+  myMaterialToolbar: $('myMaterialToolbar'),
+  myMaterialAuthHint: $('myMaterialAuthHint'),
+  colleagueSearchInput: $('colleagueSearchInput'),
+  modalSortSelect: $('modalSortSelect'),
+  btnRefreshColleagues: $('btnRefreshColleagues'),
+  modalTagFilterBar: $('modalTagFilterBar'),
   btnNewProject: $('btnNewProject'),
   btnNewDemo: $('btnNewDemo'),
   projectsGrid: $('projectsGrid'),
+
+  authModalBackdrop: $('authModalBackdrop'),
+  btnCloseAuth: $('btnCloseAuth'),
+  authModalBody: $('authModalBody'),
 
   publishModalBackdrop: $('publishModalBackdrop'),
   btnClosePublish: $('btnClosePublish'),
@@ -176,30 +251,106 @@ async function init() {
   // Kolla om användaren öppnade en publicerad elevlänk (?id=...)
   const sharedId = new URLSearchParams(window.location.search).get('id');
   if (sharedId) {
+    state.isSharedView = true;
+    setView('editor');
     await loadSharedStudentView(sharedId);
     return;
   }
 
-  // Annars: ladda senast använda projekt, eller starta med biologiexemplet första gången
-  const saved = await getAllProjects();
-  const activeId = getActiveProjectId();
-  let initial = saved.find((p) => p.id === activeId) || saved[0];
+  // Starta på den rena startsidan
+  setView('home');
 
-  if (!initial) {
-    initial = createDemoProject();
-    await saveProjectLocal(initial);
-  } else if (
-    initial.backgroundImage &&
-    initial.backgroundImage.startsWith('data:image/svg+xml') &&
-    initial.backgroundImage.includes('M%C3%A4nniskans') &&
-    !initial.backgroundImage.includes('width%3D%22960%22')
-  ) {
-    // Auto-laga tidigare sparad demo-SVG som saknade width/height-attribut
-    initial.backgroundImage = DEMO_EYE_IMAGE_URL;
-    await saveProjectLocal(initial);
+  // Auto-reparera eventuell gammal demo-SVG i bakgrunden
+  const saved = await getAllProjects();
+  for (const item of saved) {
+    if (
+      item.backgroundImage &&
+      item.backgroundImage.startsWith('data:image/svg+xml') &&
+      item.backgroundImage.includes('M%C3%A4nniskans') &&
+      !item.backgroundImage.includes('width%3D%22960%22')
+    ) {
+      item.backgroundImage = DEMO_EYE_IMAGE_URL;
+      await saveProjectLocal(item);
+    }
   }
 
-  loadProjectIntoState(initial);
+  if (isCloudConfigured()) {
+    subscribeAuthState(async (user) => {
+      state.user = user;
+      updateAuthUi();
+      if (state.isSharedView) return;
+
+      if (!user) {
+        // Utloggad: lås tillbaka till inloggningssidan och rensa molnlistan
+        state.cloudProjects = [];
+        els.projectsModalBackdrop.classList.add('hidden');
+        els.publishModalBackdrop.classList.add('hidden');
+        setView('home');
+        return;
+      }
+
+      if (state.view === 'home') {
+        await refreshCloudProjects();
+        await renderHomeView();
+      }
+    }).catch((err) => {
+      console.warn('Kunde inte starta Firebase Auth-lyssnare:', err);
+    });
+  }
+
+  await renderHomeView();
+}
+
+function setView(view) {
+  // Tillåt aldrig redigerarvyn för utloggade (utom via delad ?id=-länk)
+  if (view === 'editor' && !state.isSharedView && !state.user) {
+    view = 'home';
+  }
+  state.view = view;
+  const isHome = view === 'home';
+  els.app.classList.toggle('view-home', isHome);
+  els.app.classList.toggle('view-editor', !isHome);
+  if (isHome) {
+    closeInfoModal();
+    renderHomeView();
+  }
+}
+
+async function renderHomeView() {
+  if (state.view !== 'home') return;
+
+  const isLoggedIn = Boolean(state.user);
+  els.homeGuest.classList.toggle('hidden', isLoggedIn);
+  els.homeDashboard.classList.toggle('hidden', !isLoggedIn);
+  els.btnAuth.classList.toggle('hidden', !isLoggedIn);
+  if (!isLoggedIn) return;
+
+  els.dashboardTitle.textContent = `Välkommen, ${state.user.label}!`;
+  els.dashboardSubtitle.textContent =
+    'Här hittar du dina egna interaktiva bilder och material som dina kollegor valt att dela.';
+
+  const isMine = state.libraryTab === 'mine';
+  els.homeTabMine.classList.toggle('active', isMine);
+  els.homeTabMine.setAttribute('aria-selected', String(isMine));
+  els.homeTabColleagues.classList.toggle('active', !isMine);
+  els.homeTabColleagues.setAttribute('aria-selected', String(!isMine));
+  els.btnHomeRefresh.classList.toggle('hidden', isMine);
+
+  if (isMine) {
+    await renderMyMaterialInto({
+      container: els.homeProjectsGrid,
+      searchEl: els.homeSearchInput,
+      sortEl: els.homeSortSelect,
+      tagBarEl: els.homeTagFilterBar
+    });
+  } else {
+    renderColleaguesMaterialInto({
+      container: els.homeProjectsGrid,
+      searchEl: els.homeSearchInput,
+      sortEl: els.homeSortSelect,
+      tagBarEl: els.homeTagFilterBar
+    });
+  }
 }
 
 async function loadSharedStudentView(shareId) {
@@ -220,14 +371,18 @@ async function loadSharedStudentView(shareId) {
   try {
     const project = await fetchPublishedProject(shareId);
     if (!project) {
-      showToast('Kunde inte hitta den delade bilden. Kontrollera länken!');
+      els.emptyStage.innerHTML =
+        '<div class="dropzone"><h2>Bilden hittades inte</h2><p>Länken kan vara felaktig eller så har läraren avpublicerat bilden.</p></div>';
+      els.emptyStage.classList.remove('hidden');
       return;
     }
     loadProjectIntoState(project);
     setMode('present');
   } catch (err) {
     console.error(err);
-    showToast('Kunde inte hämta den delade bilden just nu.');
+    els.emptyStage.innerHTML =
+      '<div class="dropzone"><h2>Kunde inte ladda bilden</h2><p>Kontrollera internetanslutningen och ladda om sidan.</p></div>';
+    els.emptyStage.classList.remove('hidden');
   }
 }
 
@@ -236,19 +391,138 @@ function createEmptyProject() {
   return {
     id: generateId('proj'),
     title: 'Ny interaktiv bild',
+    subject: '',
+    tags: [],
     description: '',
     backgroundImage: '',
     showLabels: false,
+    sharedWithColleagues: true,
     hotspots: [],
     createdAt: now,
     updatedAt: now
   };
 }
 
+function getProjectTags(project) {
+  if (!project) return [];
+  if (Array.isArray(project.tags) && project.tags.length > 0) {
+    return project.tags.map((t) => String(t).trim()).filter(Boolean);
+  }
+  if (project.subject && String(project.subject).trim()) {
+    return [String(project.subject).trim()];
+  }
+  return [];
+}
+
+function normalizeTagLabel(raw) {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!cleaned) return '';
+
+  // Återanvänd exakt stavning/versaler om taggen redan finns i biblioteket
+  const lower = cleaned.toLowerCase();
+  const existing = state.knownTags.find((t) => t.toLowerCase() === lower);
+  if (existing) return existing;
+
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+async function refreshKnownTagSuggestions() {
+  const local = await getAllProjects();
+  const map = new Map();
+
+  DEFAULT_TAG_SUGGESTIONS.forEach((t) => map.set(t.toLowerCase(), t));
+  [...local, ...state.cloudProjects].forEach((p) => {
+    getProjectTags(p).forEach((t) => {
+      const key = t.toLowerCase();
+      if (!map.has(key)) map.set(key, t);
+    });
+  });
+
+  state.knownTags = Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'sv'));
+
+  if (els.tagSuggestions) {
+    els.tagSuggestions.innerHTML = '';
+    state.knownTags.forEach((tag) => {
+      const opt = document.createElement('option');
+      opt.value = tag;
+      els.tagSuggestions.appendChild(opt);
+    });
+  }
+}
+
+function renderProjectTagChips() {
+  if (!els.projectTagChips || !state.project) return;
+  const tags = getProjectTags(state.project);
+  els.projectTagChips.innerHTML = '';
+
+  tags.forEach((tag) => {
+    const chip = document.createElement('span');
+    chip.className = 'tag-chip';
+
+    const text = document.createElement('span');
+    text.textContent = tag;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tag-chip-remove';
+    btn.title = `Ta bort taggen ${tag}`;
+    btn.setAttribute('aria-label', `Ta bort ${tag}`);
+    btn.textContent = '×';
+    btn.addEventListener('click', () => {
+      const next = getProjectTags(state.project).filter(
+        (t) => t.toLowerCase() !== tag.toLowerCase()
+      );
+      state.project.tags = next;
+      state.project.subject = next[0] || '';
+      scheduleSave();
+      renderProjectTagChips();
+    });
+
+    chip.append(text, btn);
+    els.projectTagChips.appendChild(chip);
+  });
+}
+
+function addTagsFromInput(rawInput) {
+  if (!state.project) return;
+  const parts = String(rawInput || '')
+    .split(',')
+    .map((part) => normalizeTagLabel(part))
+    .filter(Boolean);
+
+  if (!parts.length) return;
+
+  const current = getProjectTags(state.project);
+  const existingKeys = new Set(current.map((t) => t.toLowerCase()));
+  let changed = false;
+
+  parts.forEach((tag) => {
+    const key = tag.toLowerCase();
+    if (!existingKeys.has(key)) {
+      current.push(tag);
+      existingKeys.add(key);
+      changed = true;
+    }
+  });
+
+  if (changed) {
+    state.project.tags = current;
+    state.project.subject = current[0] || '';
+    scheduleSave();
+    renderProjectTagChips();
+    refreshKnownTagSuggestions();
+  }
+}
+
 function loadProjectIntoState(project) {
+  const tags = getProjectTags(project);
   state.project = {
     ...createEmptyProject(),
     ...project,
+    tags,
+    subject: tags[0] || '',
     hotspots: Array.isArray(project.hotspots) ? project.hotspots : []
   };
   state.selectedHotspotId = state.project.hotspots[0]?.id || null;
@@ -256,12 +530,28 @@ function loadProjectIntoState(project) {
   state.modalIndex = -1;
 
   els.projectTitleInput.value = state.project.title || '';
+  els.projectTagInput.value = '';
   els.projectDescInput.value = state.project.description || '';
   els.chkShowLabels.checked = Boolean(state.project.showLabels);
 
+  renderProjectTagChips();
+  refreshKnownTagSuggestions();
   resetZoom();
   setMode(state.isSharedView ? 'present' : state.mode);
   renderAll();
+}
+
+function updateAuthUi() {
+  if (!els.authDot || !els.authBtnLabel) return;
+  if (state.user) {
+    els.authDot.classList.add('online');
+    els.authBtnLabel.textContent = state.user.label;
+    els.btnAuth.title = `Inloggad som ${state.user.label} – klicka för att byta konto eller logga ut`;
+  } else {
+    els.authDot.classList.remove('online');
+    els.authBtnLabel.textContent = 'Logga in';
+    els.btnAuth.title = 'Logga in med ditt anonyma lärarkonto';
+  }
 }
 
 /* ---------- Saving ---------- */
@@ -722,20 +1012,273 @@ function moveSelectedHotspot(delta) {
   renderAll();
 }
 
-/* ---------- Projects Dialog ---------- */
+/* ---------- Bibliotek (Mitt material & Kollegors material) ---------- */
 
-async function openProjectsModal() {
-  const projects = await getAllProjects();
-  els.projectsGrid.innerHTML = '';
+async function openProjectsModal(defaultTab) {
+  if (defaultTab) {
+    state.libraryTab = defaultTab;
+  }
+  els.projectsModalBackdrop.classList.remove('hidden');
+  updateLibraryTabsUi();
 
-  if (!projects.length) {
-    els.projectsGrid.innerHTML = '<p class="muted-note">Inga sparade bilder ännu.</p>';
+  // Ladda molnbilder i bakgrunden om Firebase är aktivt
+  if (isCloudConfigured()) {
+    await refreshCloudProjects();
+  } else {
+    await renderLibrary();
+  }
+}
+
+function updateLibraryTabsUi() {
+  const isMine = state.libraryTab === 'mine';
+  els.tabMyMaterial.classList.toggle('active', isMine);
+  els.tabMyMaterial.setAttribute('aria-selected', String(isMine));
+  els.tabColleaguesMaterial.classList.toggle('active', !isMine);
+  els.tabColleaguesMaterial.setAttribute('aria-selected', String(!isMine));
+
+  els.myMaterialToolbar.classList.toggle('hidden', !isMine);
+  els.btnRefreshColleagues.classList.toggle('hidden', isMine);
+}
+
+async function refreshCloudProjects() {
+  if (!els.projectsModalBackdrop.classList.contains('hidden')) {
+    els.projectsGrid.innerHTML = '<p class="muted-note">Hämtar delat material från molnet...</p>';
+  }
+  if (state.view === 'home' && !els.homeDashboard.classList.contains('hidden')) {
+    els.homeProjectsGrid.innerHTML = '<p class="muted-note">Hämtar delat material från molnet...</p>';
+  }
+  try {
+    state.cloudProjects = await fetchAllPublishedProjects();
+    await refreshKnownTagSuggestions();
+  } catch (err) {
+    console.error(err);
+    showToast('Kunde inte hämta molnbilder just nu.');
+  }
+  if (!els.projectsModalBackdrop.classList.contains('hidden')) {
+    await renderLibrary();
+  }
+  if (state.view === 'home') {
+    await renderHomeView();
+  }
+}
+
+/**
+ * Dynamisk AND-korsfiltrering, sortering och gråmarkering av okombinerbara taggar.
+ * - Väljer man t.ex. "Biologi" visas bara bilder med Biologi.
+ * - Andra taggar som finns på de bilderna (t.ex. "Människokroppen") förblir klickbara med live-antal.
+ * - Taggar som ger 0 träffar i kombination (t.ex. "Flaggor") gråmarkeras och blir ej klickbara.
+ */
+function applyFiltersAndRenderTagBar({ projects, tabKey, searchEl, sortEl, tagBarEl, onChange }) {
+  const selectedKeys = state.selectedTagsByTab[tabKey];
+  const query = (searchEl?.value || '').trim().toLowerCase();
+  const sortMode = sortEl?.value || 'updated';
+
+  // Samla alla unika taggar som faktiskt finns på bilderna i den här fliken
+  const tagMap = new Map();
+  projects.forEach((p) => {
+    getProjectTags(p).forEach((t) => {
+      const key = t.toLowerCase();
+      if (!tagMap.has(key)) tagMap.set(key, t);
+    });
+  });
+
+  // Rensa bort eventuella valda taggar som inte längre finns i listan
+  for (const key of Array.from(selectedKeys)) {
+    if (!tagMap.has(key)) selectedKeys.delete(key);
   }
 
-  projects.forEach((proj) => {
+  // 1. Filtrera först på fritextsökning (titel, beskrivning, lärare, taggar)
+  const searchMatched = query
+    ? projects.filter((p) => {
+        const tagStr = getProjectTags(p).join(' ');
+        const hay = `${p.title || ''} ${p.description || ''} ${tagStr} ${p.ownerLabel || ''}`.toLowerCase();
+        return hay.includes(query);
+      })
+    : [...projects];
+
+  // 2. Filtrera med AND-logik på ALLA valda taggar
+  const filtered = searchMatched.filter((p) => {
+    if (selectedKeys.size === 0) return true;
+    const pKeys = new Set(getProjectTags(p).map((t) => t.toLowerCase()));
+    for (const reqKey of selectedKeys) {
+      if (!pKeys.has(reqKey)) return false;
+    }
+    return true;
+  });
+
+  // 3. Sortera resultatet
+  filtered.sort((a, b) => {
+    if (sortMode === 'title') {
+      return (a.title || '').localeCompare(b.title || '', 'sv');
+    }
+    if (sortMode === 'hotspots') {
+      return (b.hotspots?.length || 0) - (a.hotspots?.length || 0);
+    }
+    return (b.updatedAt || '').localeCompare(a.updatedAt || '');
+  });
+
+  // 4. Rendera tagg-filterraden
+  if (tagBarEl) {
+    const allTagEntries = Array.from(tagMap.entries()).sort((a, b) =>
+      a[1].localeCompare(b[1], 'sv')
+    );
+
+    if (allTagEntries.length === 0) {
+      tagBarEl.classList.add('hidden');
+      tagBarEl.innerHTML = '';
+    } else {
+      tagBarEl.classList.remove('hidden');
+      tagBarEl.innerHTML = '';
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'tag-filter-label';
+      labelEl.textContent = 'Taggar:';
+      tagBarEl.appendChild(labelEl);
+
+      allTagEntries.forEach(([key, displayLabel]) => {
+        const isSelected = selectedKeys.has(key);
+
+        // Räkna hur många av de nuvarande träffarna som OCKSÅ har den här taggen
+        let count = 0;
+        filtered.forEach((p) => {
+          const pKeys = getProjectTags(p).map((t) => t.toLowerCase());
+          if (pKeys.includes(key)) count++;
+        });
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'tag-filter-btn';
+
+        if (isSelected) {
+          btn.classList.add('active');
+          btn.title = `Klicka för att ta bort filtret "${displayLabel}"`;
+        } else if (count === 0) {
+          btn.classList.add('unavailable');
+          btn.disabled = true;
+          btn.title = `Inga av de visade bilderna har taggen "${displayLabel}"`;
+        } else {
+          btn.title = `Filtrera på "${displayLabel}" (${count} träffar)`;
+        }
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = isSelected ? `${displayLabel} ×` : displayLabel;
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'tag-count';
+        countSpan.textContent = String(count);
+
+        btn.append(nameSpan, countSpan);
+
+        if (!btn.disabled) {
+          btn.addEventListener('click', () => {
+            if (isSelected) selectedKeys.delete(key);
+            else selectedKeys.add(key);
+            onChange();
+          });
+        }
+
+        tagBarEl.appendChild(btn);
+      });
+
+      if (selectedKeys.size > 0 || query) {
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'tag-filter-clear';
+        clearBtn.textContent = 'Rensa filter';
+        clearBtn.addEventListener('click', () => {
+          selectedKeys.clear();
+          if (searchEl) searchEl.value = '';
+          onChange();
+        });
+        tagBarEl.appendChild(clearBtn);
+
+        const summary = document.createElement('div');
+        summary.className = 'tag-filter-summary';
+        summary.textContent = `Visar ${filtered.length} av ${projects.length} bilder`;
+        tagBarEl.appendChild(summary);
+      }
+    }
+  }
+
+  return {
+    filtered,
+    total: projects.length,
+    hasFilter: selectedKeys.size > 0 || Boolean(query)
+  };
+}
+
+async function renderLibrary() {
+  updateLibraryTabsUi();
+  if (state.libraryTab === 'mine') {
+    await renderMyMaterialInto({
+      container: els.projectsGrid,
+      searchEl: els.colleagueSearchInput,
+      sortEl: els.modalSortSelect,
+      tagBarEl: els.modalTagFilterBar
+    });
+  } else {
+    renderColleaguesMaterialInto({
+      container: els.projectsGrid,
+      searchEl: els.colleagueSearchInput,
+      sortEl: els.modalSortSelect,
+      tagBarEl: els.modalTagFilterBar
+    });
+  }
+}
+
+async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
+  const localProjects = await getAllProjects();
+
+  // Lägg även till bilder som inloggad lärare publicerat från t.ex. en annan dator (jobbet/hemma!)
+  const merged = [...localProjects];
+  if (state.user) {
+    els.myMaterialAuthHint.textContent = `Inloggad som ${state.user.label}`;
+    const localPubIds = new Set(localProjects.map((p) => p.publishedId).filter(Boolean));
+    state.cloudProjects
+      .filter((p) => p.ownerUid === state.user.uid && !localPubIds.has(p.publishedId))
+      .forEach((cloudProj) => merged.push({ ...cloudProj, _cloudOnly: true }));
+  } else {
+    els.myMaterialAuthHint.textContent = 'Logga in för att synka dina publicerade bilder mellan datorer';
+  }
+
+  const reRender = () => renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl });
+  const { filtered, hasFilter } = applyFiltersAndRenderTagBar({
+    projects: merged,
+    tabKey: 'mine',
+    searchEl,
+    sortEl,
+    tagBarEl,
+    onChange: reRender
+  });
+
+  container.innerHTML = '';
+
+  if (!filtered.length) {
+    container.innerHTML = hasFilter
+      ? '<p class="muted-note">Inga av dina bilder matchade filtret. Klicka på <strong>Rensa filter</strong> för att se alla.</p>'
+      : '<p class="muted-note">Inga sparade bilder ännu. Klicka <strong>+ Skapa ny bild</strong> för att börja!</p>';
+    return;
+  }
+
+  filtered.forEach((proj) => {
     const card = document.createElement('div');
     card.className = 'project-card';
-    if (state.project && proj.id === state.project.id) card.classList.add('current');
+    if (state.view === 'editor' && state.project && (proj.id === state.project.id || (proj.publishedId && proj.publishedId === state.project.publishedId))) {
+      card.classList.add('current');
+    }
+
+    const openProject = async () => {
+      const toLoad = proj._cloudOnly ? { ...proj, _cloudOnly: undefined } : proj;
+      if (proj._cloudOnly) {
+        await saveProjectLocal(toLoad);
+      } else {
+        setActiveProjectId(toLoad.id);
+      }
+      loadProjectIntoState(toLoad);
+      setView('editor');
+      setMode('edit');
+      els.projectsModalBackdrop.classList.add('hidden');
+    };
 
     const thumb = document.createElement('div');
     thumb.className = 'project-card-thumb';
@@ -747,53 +1290,323 @@ async function openProjectsModal() {
     } else {
       thumb.innerHTML = '<span class="muted-small">Ingen bild ännu</span>';
     }
-    thumb.addEventListener('click', () => {
-      setActiveProjectId(proj.id);
-      loadProjectIntoState(proj);
-      els.projectsModalBackdrop.classList.add('hidden');
-    });
+    thumb.addEventListener('click', openProject);
 
     const body = document.createElement('div');
     body.className = 'project-card-body';
 
     const info = document.createElement('div');
     info.className = 'project-card-info';
-    info.innerHTML = `
-      <div class="project-card-title"></div>
-      <div class="project-card-meta">${(proj.hotspots || []).length} punkter</div>
-    `;
-    info.querySelector('.project-card-title').textContent = proj.title || 'Namnlös bild';
-    info.addEventListener('click', () => {
-      setActiveProjectId(proj.id);
-      loadProjectIntoState(proj);
-      els.projectsModalBackdrop.classList.add('hidden');
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'project-card-title';
+    titleDiv.textContent = proj.title || 'Namnlös bild';
+
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'project-card-meta';
+    metaDiv.textContent = `${(proj.hotspots || []).length} punkter`;
+
+    const badges = document.createElement('div');
+    badges.className = 'project-card-badges';
+    const statusBadge = document.createElement('span');
+    statusBadge.className = proj.publishedId ? 'card-badge published' : 'card-badge';
+    if (proj.publishedId) {
+      statusBadge.textContent =
+        proj.sharedWithColleagues === false ? '🔒 Endast via länk' : '🌐 Publicerad';
+    } else {
+      statusBadge.textContent = 'Lokalt utkast';
+    }
+    badges.appendChild(statusBadge);
+
+    getProjectTags(proj).forEach((tag) => {
+      const tagBadge = document.createElement('span');
+      tagBadge.className = 'card-badge subject';
+      tagBadge.textContent = tag;
+      badges.appendChild(tagBadge);
     });
+
+    info.append(titleDiv, metaDiv, badges);
+    info.addEventListener('click', openProject);
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'icon-btn danger';
-    delBtn.title = 'Ta bort projekt';
+    delBtn.title = 'Ta bort bild';
     delBtn.textContent = '🗑';
     delBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
-      if (!confirm(`Vill du ta bort "${proj.title || 'projektet'}" från den här datorn?`)) return;
-      await deleteProjectLocal(proj.id);
+      const msg = proj.publishedId
+        ? `Vill du ta bort "${proj.title || 'bilden'}"? (Den tas även bort från molnet om du äger den.)`
+        : `Vill du ta bort "${proj.title || 'projektet'}" från den här datorn?`;
+      if (!confirm(msg)) return;
+
+      if (proj.publishedId && state.user && proj.ownerUid === state.user.uid) {
+        try {
+          await deletePublishedProject(proj.publishedId);
+          state.cloudProjects = state.cloudProjects.filter((c) => c.publishedId !== proj.publishedId);
+        } catch (err) {
+          showToast(err.message);
+        }
+      }
+      if (!proj._cloudOnly) {
+        await deleteProjectLocal(proj.id);
+      }
       if (state.project?.id === proj.id) {
         const rest = await getAllProjects();
-        loadProjectIntoState(rest[0] || createEmptyProject());
+        if (rest[0]) loadProjectIntoState(rest[0]);
+        else state.project = null;
       }
-      openProjectsModal();
+      await refreshKnownTagSuggestions();
+      if (!els.projectsModalBackdrop.classList.contains('hidden')) await renderLibrary();
+      if (state.view === 'home') await renderHomeView();
+      showToast('Bilden togs bort.');
     });
 
     body.append(info, delBtn);
-    card.append(thumb, body);
-    els.projectsGrid.appendChild(card);
-  });
 
-  els.projectsModalBackdrop.classList.remove('hidden');
+    const actions = document.createElement('div');
+    actions.className = 'project-card-actions';
+
+    const btnOpen = document.createElement('button');
+    btnOpen.type = 'button';
+    btnOpen.className = 'btn btn-secondary btn-xs';
+    btnOpen.textContent = 'Redigera';
+    btnOpen.addEventListener('click', openProject);
+    actions.appendChild(btnOpen);
+
+    if (proj.publishedId) {
+      const btnCopyLink = document.createElement('button');
+      btnCopyLink.type = 'button';
+      btnCopyLink.className = 'btn btn-ghost btn-xs';
+      btnCopyLink.textContent = '🔗 Elevlänk';
+      btnCopyLink.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(buildShareUrl(proj.publishedId));
+        showToast('Elevlänken kopierades!');
+      });
+      actions.appendChild(btnCopyLink);
+    }
+
+    card.append(thumb, body, actions);
+    container.appendChild(card);
+  });
 }
 
-/* ---------- Publish Dialog (Firebase-ready) ---------- */
+function renderColleaguesMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
+  // Visa enbart kollegors bilder som markerats för kollegadelning
+  const colleagueProjects = state.cloudProjects.filter((p) => {
+    if (p.sharedWithColleagues === false) return false;
+    if (state.user && p.ownerUid === state.user.uid) return false;
+    return true;
+  });
+
+  const onlyOwnInCloud = state.user && colleagueProjects.length === 0 && state.cloudProjects.length > 0;
+
+  const reRender = () => renderColleaguesMaterialInto({ container, searchEl, sortEl, tagBarEl });
+  const { filtered, hasFilter } = applyFiltersAndRenderTagBar({
+    projects: colleagueProjects,
+    tabKey: 'colleagues',
+    searchEl,
+    sortEl,
+    tagBarEl,
+    onChange: reRender
+  });
+
+  container.innerHTML = '';
+
+  if (!filtered.length) {
+    if (hasFilter) {
+      container.innerHTML =
+        '<p class="muted-note">Inga kollegabilder matchade filtret. Klicka på <strong>Rensa filter</strong> för att se alla.</p>';
+    } else if (onlyOwnInCloud) {
+      container.innerHTML =
+        '<p class="muted-note">Inga andra kollegor har publicerat bilder ännu (dina egna publicerade bilder ser du under <strong>Mitt material</strong>). Prova gärna att logga in som <code>lärare2</code> och publicera en bild för att testa!</p>';
+    } else {
+      container.innerHTML =
+        '<p class="muted-note">Det finns inga publicerade bilder i kollegornas bibliotek ännu. Klicka <strong>Publicera</strong> på en bild så dyker den upp här för dina kollegor!</p>';
+    }
+    return;
+  }
+
+  filtered.forEach((proj) => {
+    const card = document.createElement('div');
+    card.className = 'project-card';
+
+    const openForLesson = () => {
+      loadProjectIntoState({ ...proj });
+      setView('editor');
+      setMode('present');
+      els.projectsModalBackdrop.classList.add('hidden');
+      showToast(`Visar "${proj.title || 'bilden'}" i Elevläge`);
+    };
+
+    const thumb = document.createElement('div');
+    thumb.className = 'project-card-thumb';
+    if (proj.backgroundImage) {
+      const img = document.createElement('img');
+      img.src = proj.backgroundImage;
+      img.alt = proj.title || '';
+      thumb.appendChild(img);
+    } else {
+      thumb.innerHTML = '<span class="muted-small">Ingen förhandsvisning</span>';
+    }
+    thumb.addEventListener('click', openForLesson);
+
+    const body = document.createElement('div');
+    body.className = 'project-card-body';
+
+    const info = document.createElement('div');
+    info.className = 'project-card-info';
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'project-card-title';
+    titleDiv.textContent = proj.title || 'Interaktiv bild';
+
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'project-card-meta';
+    metaDiv.textContent = `${proj.ownerLabel || 'Kollega'} · ${(proj.hotspots || []).length} punkter`;
+
+    const badges = document.createElement('div');
+    badges.className = 'project-card-badges';
+    getProjectTags(proj).forEach((tag) => {
+      const tagBadge = document.createElement('span');
+      tagBadge.className = 'card-badge subject';
+      tagBadge.textContent = tag;
+      badges.appendChild(tagBadge);
+    });
+
+    info.append(titleDiv, metaDiv, badges);
+    info.addEventListener('click', openForLesson);
+    body.appendChild(info);
+
+    const actions = document.createElement('div');
+    actions.className = 'project-card-actions';
+
+    const btnPresent = document.createElement('button');
+    btnPresent.type = 'button';
+    btnPresent.className = 'btn btn-primary btn-xs';
+    btnPresent.textContent = '👁️ Visa';
+    btnPresent.title = 'Visa direkt i Elevläge på lektionen';
+    btnPresent.addEventListener('click', openForLesson);
+
+    const btnLink = document.createElement('button');
+    btnLink.type = 'button';
+    btnLink.className = 'btn btn-secondary btn-xs';
+    btnLink.textContent = '🔗 Elevlänk';
+    btnLink.addEventListener('click', async () => {
+      await navigator.clipboard.writeText(buildShareUrl(proj.publishedId));
+      showToast('Elevlänken kopierades – klar för Classroom!');
+    });
+
+    const btnCopy = document.createElement('button');
+    btnCopy.type = 'button';
+    btnCopy.className = 'btn btn-ghost btn-xs';
+    btnCopy.textContent = '📋 Kopiera till mitt';
+    btnCopy.title = 'Skapa en egen redigerbar kopia utan att ändra kollegans original';
+    btnCopy.addEventListener('click', async () => {
+      const copy = {
+        ...proj,
+        id: generateId('proj'),
+        title: `${proj.title || 'Interaktiv bild'} (kopia)`,
+        publishedId: '',
+        ownerUid: '',
+        ownerLabel: ''
+      };
+      await saveProjectLocal(copy);
+      loadProjectIntoState(copy);
+      setView('editor');
+      setMode('edit');
+      els.projectsModalBackdrop.classList.add('hidden');
+      showToast('Kopierad till ditt material! Nu kan du redigera din egen variant.');
+    });
+
+    actions.append(btnPresent, btnLink, btnCopy);
+    card.append(thumb, body, actions);
+    container.appendChild(card);
+  });
+}
+
+/* ---------- Lärarinloggning ---------- */
+
+function openAuthModal(afterAction = null) {
+  state.afterLoginAction = afterAction;
+  els.authModalBody.innerHTML = '';
+
+  if (state.user) {
+    const safeLabel = escapeHtml(state.user.label);
+    els.authModalBody.innerHTML = `
+      <div class="publish-card">
+        <h3>Inloggad som ${safeLabel}</h3>
+        <p>
+          Dina publicerade bilder kopplas anonymt till <strong>${safeLabel}</strong>.
+          Bara du kan ändra eller ta bort dem, medan kollegor och elever kan visa dem direkt.
+        </p>
+        <div class="publish-actions-row">
+          <button type="button" id="btnSignOutNow" class="btn btn-secondary">Logga ut / byt lärarkonto</button>
+        </div>
+      </div>
+    `;
+    els.authModalBody.querySelector('#btnSignOutNow').addEventListener('click', async () => {
+      await signOutTeacher();
+      els.authModalBackdrop.classList.add('hidden');
+      showToast('Du har loggat ut.');
+    });
+    els.authModalBackdrop.classList.remove('hidden');
+    return;
+  }
+
+  els.authModalBody.innerHTML = `
+    <p class="muted-note" style="margin-bottom:14px;">
+      Logga in med ditt anonyma lärarkonto (t.ex. <strong>lärare1</strong>) för att publicera bilder och se <em>Mitt material</em> över flera datorer. Elever behöver aldrig logga in.
+    </p>
+    <form id="teacherLoginForm" class="auth-form">
+      <div>
+        <label class="field-label" for="loginUsername">Lärarnamn</label>
+        <input type="text" id="loginUsername" class="input" placeholder="t.ex. lärare1" autocomplete="username" required />
+      </div>
+      <div>
+        <label class="field-label" for="loginPassword">Lösenord</label>
+        <input type="password" id="loginPassword" class="input" placeholder="Lösenord" autocomplete="current-password" required />
+      </div>
+      <div id="loginErrorBox" class="auth-error hidden"></div>
+      <button type="submit" id="btnSubmitLogin" class="btn btn-primary">Logga in</button>
+    </form>
+  `;
+
+  const form = els.authModalBody.querySelector('#teacherLoginForm');
+  const userInput = els.authModalBody.querySelector('#loginUsername');
+  const passInput = els.authModalBody.querySelector('#loginPassword');
+  const errBox = els.authModalBody.querySelector('#loginErrorBox');
+  const submitBtn = els.authModalBody.querySelector('#btnSubmitLogin');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.classList.add('hidden');
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Loggar in...';
+
+    try {
+      const user = await signInTeacher(userInput.value, passInput.value);
+      state.user = user;
+      updateAuthUi();
+      els.authModalBackdrop.classList.add('hidden');
+      showToast(`Välkommen, ${user.label}!`);
+
+      const next = state.afterLoginAction;
+      state.afterLoginAction = null;
+      if (next === 'publish') {
+        openPublishModal();
+      }
+    } catch (err) {
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Logga in';
+    }
+  });
+
+  els.authModalBackdrop.classList.remove('hidden');
+  setTimeout(() => userInput.focus(), 40);
+}
+
+/* ---------- Publish Dialog (Firebase Auth + Firestore) ---------- */
 
 function openPublishModal() {
   const sizeKB = estimateProjectSizeKB(state.project);
@@ -810,87 +1623,136 @@ function openPublishModal() {
     return;
   }
 
-  if (!isCloudConfigured()) {
-    const existingUrl = state.project.publishedId ? buildShareUrl(state.project.publishedId) : '';
+  if (!state.user) {
     els.publishModalBody.innerHTML = `
       <div class="publish-card">
-        <h3>Redo för Firebase-publicering! 🌐</h3>
+        <h3>Logga in för att publicera 🌐</h3>
         <p>
-          Appen är redan byggd för att publicera din bild (${sizeKB} KB) direkt till
-          <strong>Firebase Cloud Firestore</strong> och skapa en färdig länk för Google Classroom.
+          Logga in med ditt anonyma lärarkonto (t.ex. <strong>lärare1</strong>) så att bilden kopplas till ditt material och skyddas mot att obehöriga ändrar den.
         </p>
-        <p>
-          Det enda som återstår för att aktivera knappen är att klistra in dina nycklar från
-          Firebase Console i filen <code>js/firebase.js</code> – så fungerar publicering på 1 sekund!
-        </p>
-        ${existingUrl ? `<p class="muted-small">Tidigare delningslänk: ${existingUrl}</p>` : ''}
-      </div>
-      <div class="publish-card">
-        <h3>Vill du testa att dela redan nu utan Firebase?</h3>
-        <p>
-          Du kan ladda ner din bild som en färdig, fristående webbsida (<code>.html</code>).
-          Lägger du upp den filen i ditt GitHub-repo med GitHub Pages får du direkt en fungerande webblänk!
-        </p>
-        <button type="button" id="btnPublishFallbackHtml" class="btn btn-primary">
-          Ladda ner färdig webbsida (.html)
-        </button>
+        <p class="muted-small">Elever och kollegor behöver aldrig logga in för att titta på bilden.</p>
+        <div class="publish-actions-row">
+          <button type="button" id="btnLoginFromPublish" class="btn btn-primary">Logga in som lärare</button>
+        </div>
       </div>
     `;
-    els.publishModalBody.querySelector('#btnPublishFallbackHtml').addEventListener('click', () => {
-      downloadStandaloneHtml(state.project);
-      showToast('Laddade ner färdig HTML-fil!');
+    els.publishModalBody.querySelector('#btnLoginFromPublish').addEventListener('click', () => {
+      els.publishModalBackdrop.classList.add('hidden');
+      openAuthModal('publish');
     });
     els.publishModalBackdrop.classList.remove('hidden');
     return;
   }
 
-  // När Firebase är inkopplat:
+  const isOwnerOfPublished = Boolean(
+    state.project.publishedId && state.project.ownerUid === state.user.uid
+  );
+  const existingUrl = isOwnerOfPublished ? buildShareUrl(state.project.publishedId) : '';
+  const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+  const safeOwner = escapeHtml(state.user.label);
+  const shareWithColleaguesChecked = state.project.sharedWithColleagues !== false ? 'checked' : '';
+
   els.publishModalBody.innerHTML = `
     <div class="publish-card">
-      <h3>Publicera till Google Classroom & webben</h3>
+      <h3>Publicera & skapa egen unik länk</h3>
       <p>
-        Din interaktiva bild (${sizeKB} KB) sparas i Firebase och får en kort webblänk som eleverna
-        kan öppna direkt på Mac, PC, Chromebook eller mobil – helt utan inloggning.
+        Publiceras som <strong>${safeOwner}</strong> (${sizeKB} KB / ${CLOUD_LIMIT_KB} KB).
+        Bilden får en unik, ogissningsbar länk som <strong>bara</strong> öppnar just denna bild – utan inloggning.
       </p>
-      <button type="button" id="btnRunCloudPublish" class="btn btn-primary">
-        ${state.project.publishedId ? 'Uppdatera publicerad bild' : 'Publicera & skapa länk'}
-      </button>
+      <label class="checkbox-row" style="margin:10px 0 4px;">
+        <input type="checkbox" id="chkShareWithColleagues" ${shareWithColleaguesChecked} />
+        <span>Visa även bilden i <strong>Kollegors material</strong></span>
+      </label>
+      <p class="muted-small" style="margin-bottom:8px;">
+        Avmarkera om bilden bara ska gå att öppna via din exakta länk (t.ex. en intern karta).
+      </p>
+      ${
+        isLocalhost
+          ? '<p class="muted-small">💡 Just nu testar du lokalt på din Mac (<code>127.0.0.1</code>). När vi lägger ut appen på GitHub Pages fungerar länken för alla i hela världen!</p>'
+          : ''
+      }
+      <div class="publish-actions-row">
+        <button type="button" id="btnRunCloudPublish" class="btn btn-primary">
+          ${isOwnerOfPublished ? 'Uppdatera publicerad bild' : 'Publicera & skapa länk'}
+        </button>
+        ${
+          isOwnerOfPublished
+            ? '<button type="button" id="btnUnpublishCloud" class="btn btn-ghost" style="color:#dc2626;">Avpublicera</button>'
+            : ''
+        }
+      </div>
       <div id="publishResultArea"></div>
     </div>
   `;
 
+  const chkShare = els.publishModalBody.querySelector('#chkShareWithColleagues');
+  chkShare.addEventListener('change', () => {
+    state.project.sharedWithColleagues = chkShare.checked;
+    scheduleSave();
+  });
+
+  const resultArea = els.publishModalBody.querySelector('#publishResultArea');
+
+  const renderShareBox = (shareUrl) => {
+    resultArea.innerHTML = `
+      <div class="share-link-box">
+        <input type="text" class="input" id="publishedShareUrl" readonly />
+        <button type="button" class="btn btn-secondary" id="btnCopyShareUrl">Kopiera länk</button>
+        <a class="btn btn-ghost" id="btnOpenStudentTab" target="_blank" rel="noopener noreferrer">Öppna ↗</a>
+      </div>
+    `;
+    const input = resultArea.querySelector('#publishedShareUrl');
+    input.value = shareUrl;
+    resultArea.querySelector('#btnOpenStudentTab').href = shareUrl;
+    resultArea.querySelector('#btnCopyShareUrl').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast('Elevlänken kopierades!');
+    });
+  };
+
+  if (existingUrl) {
+    renderShareBox(existingUrl);
+  }
+
   els.publishModalBody.querySelector('#btnRunCloudPublish').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
-    btn.textContent = 'Publicerar...';
-    const resultArea = els.publishModalBody.querySelector('#publishResultArea');
+    btn.textContent = 'Publicerar till Stockholm...';
 
     try {
-      const { shareId, shareUrl } = await publishProjectToCloud(state.project);
+      const { shareId, shareUrl, ownerUid, ownerLabel } = await publishProjectToCloud(state.project);
       state.project.publishedId = shareId;
+      state.project.ownerUid = ownerUid;
+      state.project.ownerLabel = ownerLabel;
       await saveProjectLocal(state.project);
 
-      resultArea.innerHTML = `
-        <div class="share-link-box">
-          <input type="text" class="input" id="publishedShareUrl" readonly />
-          <button type="button" class="btn btn-secondary" id="btnCopyShareUrl">Kopiera länk</button>
-        </div>
-      `;
-      const input = resultArea.querySelector('#publishedShareUrl');
-      input.value = shareUrl;
-      resultArea.querySelector('#btnCopyShareUrl').addEventListener('click', async () => {
-        await navigator.clipboard.writeText(shareUrl);
-        showToast('Länken kopierades – redo för Classroom!');
-      });
-
-      btn.textContent = 'Uppdaterad ✓';
-      showToast('Publicerad! Länken är klar.');
+      renderShareBox(shareUrl);
+      btn.disabled = false;
+      btn.textContent = 'Uppdatera publicerad bild';
+      showToast('Publicerad i molnet! Elevlänken är klar.');
     } catch (err) {
       btn.disabled = false;
       btn.textContent = 'Försök igen';
-      resultArea.innerHTML = `<p style="color:#dc2626;margin-top:10px;font-size:13px;">${err.message}</p>`;
+      resultArea.innerHTML = `<p class="auth-error" style="margin-top:10px;">${escapeHtml(err.message)}</p>`;
     }
   });
+
+  const unpubBtn = els.publishModalBody.querySelector('#btnUnpublishCloud');
+  if (unpubBtn) {
+    unpubBtn.addEventListener('click', async () => {
+      if (!confirm('Vill du ta bort bilden från molnet? Den finns fortfarande kvar lokalt på din dator.')) return;
+      try {
+        await deletePublishedProject(state.project.publishedId);
+        state.project.publishedId = '';
+        await saveProjectLocal(state.project);
+        els.publishModalBackdrop.classList.add('hidden');
+        showToast('Bilden togs bort från molnet.');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
 
   els.publishModalBackdrop.classList.remove('hidden');
 }
@@ -953,11 +1815,37 @@ function bindEvents() {
   els.btnModeEdit.addEventListener('click', () => setMode('edit'));
   els.btnModePresent.addEventListener('click', () => setMode('present'));
 
-  // Projekttitel & beskrivning
+  // Projekttitel, taggar & beskrivning
   els.projectTitleInput.addEventListener('input', () => {
     state.project.title = els.projectTitleInput.value;
     scheduleSave();
     renderPresentMeta();
+  });
+
+  const commitTagInput = () => {
+    const raw = els.projectTagInput.value;
+    if (!raw.trim()) return;
+    addTagsFromInput(raw);
+    els.projectTagInput.value = '';
+  };
+
+  els.btnAddProjectTag.addEventListener('click', () => {
+    commitTagInput();
+    els.projectTagInput.focus();
+  });
+
+  els.projectTagInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      commitTagInput();
+    }
+  });
+
+  // Lägg även till taggen om användaren klickar ett förslag i datalistan och lämnar fältet
+  els.projectTagInput.addEventListener('change', () => {
+    if (state.knownTags.some((t) => t.toLowerCase() === els.projectTagInput.value.trim().toLowerCase())) {
+      commitTagInput();
+    }
   });
 
   els.projectDescInput.addEventListener('input', () => {
@@ -1214,7 +2102,7 @@ function bindEvents() {
 
   // Klistra in kopierad bild direkt med ⌘V / Ctrl+V
   document.addEventListener('paste', async (e) => {
-    if (state.mode !== 'edit' || !state.project) return;
+    if (state.view !== 'editor' || state.mode !== 'edit' || !state.project) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     const imgItem = Array.from(items).find((item) => item.type.startsWith('image/'));
@@ -1288,7 +2176,7 @@ function bindEvents() {
     // Zoom-kortkommandon när inget textfält har fokus
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (!state.project?.backgroundImage) return;
+    if (state.view !== 'editor' || !state.project?.backgroundImage) return;
     if (e.key === '+' || e.key === '=') setZoom(state.zoom + 0.35);
     if (e.key === '-') setZoom(state.zoom - 0.35);
     if (e.key === '0') resetZoom();
@@ -1336,11 +2224,98 @@ function bindEvents() {
     }
   });
 
-  // Projekt-modal
-  els.btnProjects.addEventListener('click', openProjectsModal);
+  // Bibliotek-modal (Mitt material & Kollegors material)
+  els.btnProjects.addEventListener('click', () => openProjectsModal());
   els.btnCloseProjects.addEventListener('click', () => els.projectsModalBackdrop.classList.add('hidden'));
   els.projectsModalBackdrop.addEventListener('click', (e) => {
     if (e.target === els.projectsModalBackdrop) els.projectsModalBackdrop.classList.add('hidden');
+  });
+
+  els.tabMyMaterial.addEventListener('click', () => {
+    state.libraryTab = 'mine';
+    renderLibrary();
+  });
+  els.tabColleaguesMaterial.addEventListener('click', () => {
+    state.libraryTab = 'colleagues';
+    renderLibrary();
+  });
+  els.colleagueSearchInput.addEventListener('input', () => renderLibrary());
+  els.modalSortSelect.addEventListener('change', () => renderLibrary());
+  els.btnRefreshColleagues.addEventListener('click', () => refreshCloudProjects());
+
+  // Startsida-navigering & knappar
+  els.btnGoHome.addEventListener('click', async () => {
+    setView('home');
+    if (isCloudConfigured() && state.user) {
+      await refreshCloudProjects();
+    }
+  });
+
+  els.homeLoginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.homeLoginError.classList.add('hidden');
+    els.btnHomeLoginSubmit.disabled = true;
+    els.btnHomeLoginSubmit.textContent = 'Loggar in...';
+
+    try {
+      const user = await signInTeacher(els.homeLoginUser.value, els.homeLoginPass.value);
+      state.user = user;
+      state.libraryTab = 'mine';
+      els.homeLoginPass.value = '';
+      updateAuthUi();
+      showToast(`Välkommen, ${user.label}!`);
+      await refreshCloudProjects();
+      await renderHomeView();
+    } catch (err) {
+      els.homeLoginError.textContent = err.message;
+      els.homeLoginError.classList.remove('hidden');
+    } finally {
+      els.btnHomeLoginSubmit.disabled = false;
+      els.btnHomeLoginSubmit.textContent = 'Logga in';
+    }
+  });
+
+  const openFreshProject = async () => {
+    const proj = createEmptyProject();
+    await saveProjectLocal(proj);
+    loadProjectIntoState(proj);
+    setView('editor');
+    setMode('edit');
+    els.projectsModalBackdrop.classList.add('hidden');
+    showToast('Nytt tomt projekt skapat – välj din bakgrundsbild!');
+  };
+
+  const openDemoExample = async () => {
+    const demo = createDemoProject();
+    demo.id = generateId('demo');
+    await saveProjectLocal(demo);
+    loadProjectIntoState(demo);
+    setView('editor');
+    setMode('edit');
+    els.projectsModalBackdrop.classList.add('hidden');
+    showToast('Biologiexemplet (Ögat) öppnat!');
+  };
+
+  els.btnHomeNewProject.addEventListener('click', openFreshProject);
+  els.btnHomeNewDemo.addEventListener('click', openDemoExample);
+
+  els.homeTabMine.addEventListener('click', () => {
+    state.libraryTab = 'mine';
+    renderHomeView();
+  });
+  els.homeTabColleagues.addEventListener('click', () => {
+    state.libraryTab = 'colleagues';
+    renderHomeView();
+  });
+  els.homeSearchInput.addEventListener('input', () => renderHomeView());
+  els.homeSortSelect.addEventListener('change', () => renderHomeView());
+  els.btnHomeRefresh.addEventListener('click', () => refreshCloudProjects());
+
+  // Lärarinloggning-modal
+  els.btnAuth.addEventListener('click', () => openAuthModal());
+  els.btnCloseAuth.addEventListener('click', () => els.authModalBackdrop.classList.add('hidden'));
+  els.authModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.authModalBackdrop) els.authModalBackdrop.classList.add('hidden');
   });
 
   els.btnNewProject.addEventListener('click', async () => {
