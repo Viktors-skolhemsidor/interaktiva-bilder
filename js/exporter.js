@@ -24,9 +24,16 @@ export function downloadStandaloneHtml(project) {
       title: hs.title || `Punkt ${idx + 1}`,
       body: hs.body || '',
       color: hs.color || '#2563eb',
+      shape: hs.shape || 'circle',
+      size: hs.size || 'md',
+      width: Number(hs.width) || 12,
+      height: Number(hs.height) || 10,
       markerType: hs.markerType || 'number',
       icon: hs.icon || 'i',
       pulse: hs.pulse !== false,
+      arrows: Array.isArray(hs.arrows)
+        ? hs.arrows.map((a) => ({ x: Number(a.x) || 50, y: Number(a.y) || 50 }))
+        : [],
       image: hs.image || '',
       youtubeId: extractYoutubeId(hs.youtubeUrl || ''),
       linkUrl: sanitizeHttpUrl(hs.linkUrl || ''),
@@ -94,7 +101,8 @@ export function downloadStandaloneHtml(project) {
       display: block; max-width: 100%; max-height: 75vh; width: auto; height: auto;
       border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.08); user-select: none;
     }
-    .layer { position: absolute; inset: 0; pointer-events: none; }
+    .arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
+    .layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
     .pin {
       position: absolute; transform: translate(-50%, -50%) scale(var(--ps, 1));
       width: 36px; height: 36px; border-radius: 50%; border: 3px solid #fff;
@@ -104,6 +112,33 @@ export function downloadStandaloneHtml(project) {
       transition: transform .15s; padding: 0;
     }
     .pin:hover { transform: translate(-50%, -50%) scale(calc(var(--ps, 1) * 1.14)); z-index: 10; }
+    .pin.size-sm { width: 26px; height: 26px; font-size: 11.5px; border-width: 2.5px; }
+    .pin.size-lg { width: 46px; height: 46px; font-size: 16.5px; border-width: 3.5px; }
+    .pin.shape-ring {
+      width: 46px; height: 46px; background: rgba(255,255,255,.06); border: 3.5px solid var(--c, #2563eb);
+      box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 3px 10px rgba(15,23,42,.22); color: transparent;
+    }
+    .pin.shape-ring.size-sm { width: 34px; height: 34px; }
+    .pin.shape-ring.size-lg { width: 64px; height: 64px; }
+    .pin.shape-box {
+      width: auto; height: auto; border-radius: 10px; border: 2.5px solid var(--c, #2563eb);
+      background: color-mix(in srgb, var(--c, #2563eb) 22%, transparent);
+      transform: translate(-50%, -50%); color: transparent;
+    }
+    .pin.shape-box:hover { transform: translate(-50%, -50%); background: color-mix(in srgb, var(--c, #2563eb) 34%, transparent); }
+    .pin.shape-label {
+      width: auto; height: auto; min-height: 32px; padding: 4px 11px 4px 5px; border-radius: 999px;
+      font-size: 13px; gap: 7px; white-space: nowrap;
+    }
+    .cbadge {
+      position: absolute; top: -8px; left: -8px; min-width: 20px; height: 20px; padding: 0 4px;
+      border-radius: 999px; background: var(--c, #2563eb); color: #fff; font-size: 11px; font-weight: 800;
+      border: 2px solid #fff; display: inline-flex; align-items: center; justify-content: center; pointer-events: none;
+    }
+    .lnum {
+      width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.24); color: #fff;
+      font-size: 11.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
+    }
     .zoom-bar {
       position: absolute; right: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 2px;
       background: rgba(255,255,255,.94); border: 1px solid #cbd5e1; border-radius: 999px;
@@ -182,6 +217,7 @@ export function downloadStandaloneHtml(project) {
   <div class="stage-card" id="stageCard">
     <div class="frame" id="frame">
       <img id="bg" class="bg-img" alt="${safeTitle}" draggable="false" />
+      <svg id="arrows" class="arrows" aria-hidden="true"></svg>
       <div id="layer" class="layer"></div>
     </div>
     <div class="zoom-bar">
@@ -224,6 +260,7 @@ export function downloadStandaloneHtml(project) {
     const bg = document.getElementById('bg');
     const frame = document.getElementById('frame');
     const stageCard = document.getElementById('stageCard');
+    const arrowsSvg = document.getElementById('arrows');
     const layer = document.getElementById('layer');
     const pill = document.getElementById('pill');
     const prog = document.getElementById('prog');
@@ -242,6 +279,7 @@ export function downloadStandaloneHtml(project) {
       frame.style.setProperty('--ps', String(ps));
       document.getElementById('zReset').textContent = Math.round(zoom * 100) + '%';
       stageCard.classList.toggle('can-pan', zoom > 1);
+      renderArrows();
     }
     function setZoom(next) {
       const c = Math.max(1, Math.min(4, Math.round(next * 1000) / 1000));
@@ -289,17 +327,60 @@ export function downloadStandaloneHtml(project) {
       return String(i + 1);
     }
 
+    function renderArrows() {
+      const w = bg.clientWidth, h = bg.clientHeight;
+      arrowsSvg.innerHTML = '';
+      if (!w || !h) return;
+      arrowsSvg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      const ps = Math.round((1 / Math.pow(zoom, 0.72)) * 1000) / 1000;
+      const ns = 'http://www.w3.org/2000/svg';
+      DATA.hotspots.forEach((hs, i) => {
+        if (!hs.arrows || !hs.arrows.length) return;
+        const x1 = (hs.x / 100) * w, y1 = (hs.y / 100) * h;
+        hs.arrows.forEach((ar) => {
+          const x2 = (ar.x / 100) * w, y2 = (ar.y / 100) * h;
+          const dx = x2 - x1, dy = y2 - y1;
+          if (Math.hypot(dx, dy) < 4) return;
+          const a = Math.atan2(dy, dx), hl = 14 * ps, hw = 6.5 * ps;
+          const ex = x2 - Math.cos(a) * hl * 0.72, ey = y2 - Math.sin(a) * hl * 0.72;
+          const pts = x2.toFixed(1)+','+y2.toFixed(1)+' '+(x2-hl*Math.cos(a)+hw*Math.sin(a)).toFixed(1)+','+(y2-hl*Math.sin(a)-hw*Math.cos(a)).toFixed(1)+' '+(x2-hl*Math.cos(a)-hw*Math.sin(a)).toFixed(1)+','+(y2-hl*Math.sin(a)+hw*Math.cos(a)).toFixed(1);
+          const g = document.createElementNS(ns, 'g');
+          const mk = (tag, attrs) => { const el = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k,v]) => el.setAttribute(k, v)); return el; };
+          const hit = mk('line', { x1, y1, x2, y2, stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer;pointer-events:stroke;' });
+          const halo = mk('line', { x1, y1, x2: ex, y2: ey, stroke: 'rgba(255,255,255,.92)', 'stroke-width': (7.5*ps).toFixed(1), 'stroke-linecap': 'round' });
+          const main = mk('line', { x1, y1, x2: ex, y2: ey, stroke: hs.color, 'stroke-width': (3.5*ps).toFixed(1), 'stroke-linecap': 'round' });
+          const hh = mk('polygon', { points: pts, fill: 'rgba(255,255,255,.94)', stroke: 'rgba(255,255,255,.94)', 'stroke-width': 3, 'stroke-linejoin': 'round' });
+          const hf = mk('polygon', { points: pts, fill: hs.color, style: 'cursor:pointer;pointer-events:auto;' });
+          hit.onclick = () => openModal(i);
+          hf.onclick = () => openModal(i);
+          g.append(hit, halo, hh, main, hf);
+          arrowsSvg.appendChild(g);
+        });
+      });
+    }
+
     function render() {
       layer.innerHTML = '';
       DATA.hotspots.forEach((hs, i) => {
+        const shape = hs.shape || 'circle';
+        const size = hs.size || 'md';
         const b = document.createElement('button');
-        b.className = 'pin' + (hs.pulse ? ' pulse' : '') + (visited.has(hs.id) ? ' visited' : '');
+        b.className = 'pin shape-' + shape + ' size-' + size + (hs.pulse && shape !== 'box' ? ' pulse' : '') + (visited.has(hs.id) ? ' visited' : '');
         b.style.left = hs.x + '%';
         b.style.top = hs.y + '%';
         b.style.setProperty('--c', hs.color);
-        b.textContent = pinText(hs, i);
         b.title = hs.title;
-        if (DATA.showLabels && hs.title) {
+        if (shape === 'ring' || shape === 'box') {
+          if (shape === 'box') { b.style.width = (hs.width || 12) + '%'; b.style.height = (hs.height || 10) + '%'; }
+          const cb = document.createElement('span'); cb.className = 'cbadge'; cb.textContent = String(i + 1); b.appendChild(cb);
+        } else if (shape === 'label') {
+          const ln = document.createElement('span'); ln.className = 'lnum'; ln.textContent = String(i + 1);
+          const lt = document.createElement('span'); lt.textContent = hs.title || ('Punkt ' + (i + 1));
+          b.append(ln, lt);
+        } else {
+          b.textContent = pinText(hs, i);
+        }
+        if (DATA.showLabels && hs.title && shape !== 'label') {
           const t = document.createElement('span');
           t.className = 'tag';
           t.textContent = hs.title;
@@ -311,7 +392,10 @@ export function downloadStandaloneHtml(project) {
       const total = DATA.hotspots.length;
       prog.textContent = visited.size + ' av ' + total + ' punkter utforskade';
       pill.classList.toggle('done', total > 0 && visited.size === total);
+      renderArrows();
     }
+    bg.addEventListener('load', renderArrows);
+    window.addEventListener('resize', renderArrows);
 
     function openModal(i) {
       if (!DATA.hotspots.length) return;

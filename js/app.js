@@ -204,6 +204,7 @@ const els = {
   imageStage: $('imageStage'),
   imageFrame: $('imageFrame'),
   stageImage: $('stageImage'),
+  arrowsLayer: $('arrowsLayer'),
   hotspotsLayer: $('hotspotsLayer'),
 
   hotspotCount: $('hotspotCount'),
@@ -216,11 +217,18 @@ const els = {
   btnDeleteHotspot: $('btnDeleteHotspot'),
   hsTitle: $('hsTitle'),
   hsBody: $('hsBody'),
+  hsShape: $('hsShape'),
+  hsMarkerTypeField: $('hsMarkerTypeField'),
   hsMarkerType: $('hsMarkerType'),
   hsIconField: $('hsIconField'),
+  hsSizeField: $('hsSizeField'),
+  hsSizeGroup: $('hsSizeGroup'),
   iconPicker: $('iconPicker'),
   colorPicker: $('colorPicker'),
   hsPulse: $('hsPulse'),
+  btnAddArrow: $('btnAddArrow'),
+  hsArrowsList: $('hsArrowsList'),
+  hsArrowsHint: $('hsArrowsHint'),
   extraMediaDetails: $('extraMediaDetails'),
   btnUploadHsImage: $('btnUploadHsImage'),
   btnRemoveHsImage: $('btnRemoveHsImage'),
@@ -787,6 +795,7 @@ function applyZoomTransform() {
   els.btnZoomOut.disabled = state.zoom <= 1;
   els.btnZoomIn.disabled = state.zoom >= 4;
   els.canvasWrapper.classList.toggle('can-pan', state.zoom > 1);
+  renderArrows();
 }
 
 function setZoom(nextZoom) {
@@ -817,6 +826,103 @@ function getPinContent(hs, index) {
   return String(index + 1);
 }
 
+function renderArrows() {
+  if (!els.arrowsLayer || !state.project?.backgroundImage) return;
+  const w = els.stageImage.clientWidth;
+  const h = els.stageImage.clientHeight;
+  els.arrowsLayer.innerHTML = '';
+  if (!w || !h) return;
+
+  els.arrowsLayer.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const pinScale = round3(1 / Math.pow(state.zoom, 0.72));
+  const svgNS = 'http://www.w3.org/2000/svg';
+
+  state.project.hotspots.forEach((hs, idx) => {
+    const arrows = Array.isArray(hs.arrows) ? hs.arrows : [];
+    if (!arrows.length) return;
+
+    const color = hs.color || '#2563eb';
+    const x1 = (hs.x / 100) * w;
+    const y1 = (hs.y / 100) * h;
+
+    arrows.forEach((arrow) => {
+      const x2 = (arrow.x / 100) * w;
+      const y2 = (arrow.y / 100) * h;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) return;
+
+      const angle = Math.atan2(dy, dx);
+      const headLen = 14 * pinScale;
+      const headHalfW = 6.5 * pinScale;
+      const strokeW = 3.5 * pinScale;
+      const haloW = 7.5 * pinScale;
+
+      const lineEndX = x2 - Math.cos(angle) * (headLen * 0.72);
+      const lineEndY = y2 - Math.sin(angle) * (headLen * 0.72);
+
+      const leftX = x2 - headLen * Math.cos(angle) + headHalfW * Math.sin(angle);
+      const leftY = y2 - headLen * Math.sin(angle) - headHalfW * Math.cos(angle);
+      const rightX = x2 - headLen * Math.cos(angle) - headHalfW * Math.sin(angle);
+      const rightY = y2 - headLen * Math.sin(angle) + headHalfW * Math.cos(angle);
+      const pts = `${x2.toFixed(1)},${y2.toFixed(1)} ${leftX.toFixed(1)},${leftY.toFixed(1)} ${rightX.toFixed(1)},${rightY.toFixed(1)}`;
+
+      const g = document.createElementNS(svgNS, 'g');
+
+      // Bred osynlig klickyta längs hela pilen så var man än trycker på pilen funkar det!
+      const hitLine = document.createElementNS(svgNS, 'line');
+      hitLine.setAttribute('x1', x1.toFixed(1));
+      hitLine.setAttribute('y1', y1.toFixed(1));
+      hitLine.setAttribute('x2', x2.toFixed(1));
+      hitLine.setAttribute('y2', y2.toFixed(1));
+      hitLine.setAttribute('class', 'arrow-hit-path');
+
+      const haloLine = document.createElementNS(svgNS, 'line');
+      haloLine.setAttribute('x1', x1.toFixed(1));
+      haloLine.setAttribute('y1', y1.toFixed(1));
+      haloLine.setAttribute('x2', lineEndX.toFixed(1));
+      haloLine.setAttribute('y2', lineEndY.toFixed(1));
+      haloLine.setAttribute('stroke-width', haloW.toFixed(1));
+      haloLine.setAttribute('class', 'arrow-halo-path');
+
+      const mainLine = document.createElementNS(svgNS, 'line');
+      mainLine.setAttribute('x1', x1.toFixed(1));
+      mainLine.setAttribute('y1', y1.toFixed(1));
+      mainLine.setAttribute('x2', lineEndX.toFixed(1));
+      mainLine.setAttribute('y2', lineEndY.toFixed(1));
+      mainLine.setAttribute('stroke', color);
+      mainLine.setAttribute('stroke-width', strokeW.toFixed(1));
+      mainLine.setAttribute('class', 'arrow-main-path');
+
+      const headHalo = document.createElementNS(svgNS, 'polygon');
+      headHalo.setAttribute('points', pts);
+      headHalo.setAttribute('class', 'arrow-head-halo');
+
+      const headFill = document.createElementNS(svgNS, 'polygon');
+      headFill.setAttribute('points', pts);
+      headFill.setAttribute('fill', color);
+      headFill.setAttribute('class', 'arrow-head-fill');
+
+      const onArrowClick = (e) => {
+        e.stopPropagation();
+        if (state.mode === 'present') {
+          openInfoModal(idx);
+        } else {
+          state.selectedHotspotId = hs.id;
+          renderAll();
+        }
+      };
+
+      hitLine.addEventListener('click', onArrowClick);
+      headFill.addEventListener('click', onArrowClick);
+
+      g.append(hitLine, haloLine, headHalo, mainLine, headFill);
+      els.arrowsLayer.appendChild(g);
+    });
+  });
+}
+
 function renderStage() {
   const hasBg = Boolean(state.project?.backgroundImage);
   els.emptyStage.classList.toggle('hidden', hasBg);
@@ -828,7 +934,10 @@ function renderStage() {
   els.sidebarBgBtnLabel.textContent = hasBg ? 'Byt bakgrundsbild' : 'Välj bild från datorn';
   els.btnAddCenterHotspot.disabled = !hasBg;
 
-  if (!hasBg) return;
+  if (!hasBg) {
+    if (els.arrowsLayer) els.arrowsLayer.innerHTML = '';
+    return;
+  }
 
   applyZoomTransform();
 
@@ -839,10 +948,14 @@ function renderStage() {
   els.hotspotsLayer.innerHTML = '';
 
   state.project.hotspots.forEach((hs, idx) => {
+    const shape = hs.shape || 'circle';
+    const size = hs.size || 'md';
+    const numText = String(idx + 1);
+
     const pin = document.createElement('button');
     pin.type = 'button';
-    pin.className = 'hotspot-pin';
-    if (hs.pulse !== false) pin.classList.add('pulse');
+    pin.className = `hotspot-pin shape-${shape} size-${size}`;
+    if (hs.pulse !== false && shape !== 'box') pin.classList.add('pulse');
     if (state.mode === 'edit' && hs.id === state.selectedHotspotId) {
       pin.classList.add('selected');
     }
@@ -854,11 +967,42 @@ function renderStage() {
     pin.style.top = `${hs.y}%`;
     pin.style.setProperty('--pin-color', hs.color || '#2563eb');
     pin.dataset.id = hs.id;
-    pin.textContent = getPinContent(hs, idx);
     pin.title = hs.title || `Punkt ${idx + 1}`;
     pin.setAttribute('aria-label', hs.title || `Punkt ${idx + 1}`);
 
-    if (state.project.showLabels && hs.title) {
+    if (shape === 'ring') {
+      const badge = document.createElement('span');
+      badge.className = 'pin-corner-badge';
+      badge.textContent = numText;
+      pin.appendChild(badge);
+    } else if (shape === 'box') {
+      pin.style.width = `${hs.width || 12}%`;
+      pin.style.height = `${hs.height || 10}%`;
+      const badge = document.createElement('span');
+      badge.className = 'pin-corner-badge';
+      badge.textContent = numText;
+      pin.appendChild(badge);
+
+      if (state.mode === 'edit') {
+        const resizer = document.createElement('span');
+        resizer.className = 'box-resize-handle';
+        resizer.title = 'Dra för att ändra rutans storlek';
+        setupBoxResize(resizer, pin, hs);
+        pin.appendChild(resizer);
+      }
+    } else if (shape === 'label') {
+      const numSpan = document.createElement('span');
+      numSpan.className = 'label-pill-num';
+      numSpan.textContent = numText;
+      const textSpan = document.createElement('span');
+      textSpan.className = 'label-pill-text';
+      textSpan.textContent = hs.title || `Punkt ${numText}`;
+      pin.append(numSpan, textSpan);
+    } else {
+      pin.textContent = getPinContent(hs, idx);
+    }
+
+    if (state.project.showLabels && hs.title && shape !== 'label') {
       const tag = document.createElement('span');
       tag.className = 'hotspot-label-tag';
       tag.textContent = hs.title;
@@ -867,6 +1011,93 @@ function renderStage() {
 
     setupPinInteraction(pin, hs, idx);
     els.hotspotsLayer.appendChild(pin);
+
+    // Dragbara spets-handtag för alla pekpilar i Redigeringsläge (360° fri placering!)
+    if (state.mode === 'edit' && Array.isArray(hs.arrows)) {
+      hs.arrows.forEach((arrow, aIdx) => {
+        const handle = document.createElement('button');
+        handle.type = 'button';
+        handle.className = 'arrow-tip-handle';
+        handle.style.left = `${arrow.x}%`;
+        handle.style.top = `${arrow.y}%`;
+        handle.style.setProperty('--pin-color', hs.color || '#2563eb');
+        handle.title = `Dra pilspets ${aIdx + 1} för "${hs.title || `Punkt ${numText}`}"`;
+        handle.setAttribute('aria-label', `Flytta pilspets ${aIdx + 1}`);
+        setupArrowTipDrag(handle, hs, arrow);
+        els.hotspotsLayer.appendChild(handle);
+      });
+    }
+  });
+
+  renderArrows();
+}
+
+function setupBoxResize(handle, pin, hs) {
+  handle.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origW = hs.width || 12;
+    const origH = hs.height || 10;
+
+    const onMove = (ev) => {
+      const rect = els.stageImage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const dwPct = ((ev.clientX - startX) / rect.width) * 100 * 2;
+      const dhPct = ((ev.clientY - startY) / rect.height) * 100 * 2;
+      hs.width = round1(clamp(origW + dwPct, 4, 80));
+      hs.height = round1(clamp(origH + dhPct, 4, 80));
+      pin.style.width = `${hs.width}%`;
+      pin.style.height = `${hs.height}%`;
+    };
+
+    const onUp = (ev) => {
+      handle.releasePointerCapture(ev.pointerId);
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+      state.selectedHotspotId = hs.id;
+      scheduleSave();
+      renderAll();
+    };
+
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
+  });
+}
+
+function setupArrowTipDrag(handle, hs, arrow) {
+  handle.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    state.selectedHotspotId = hs.id;
+
+    const onMove = (ev) => {
+      const rect = els.stageImage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      arrow.x = round1(clamp(((ev.clientX - rect.left) / rect.width) * 100, 1, 99));
+      arrow.y = round1(clamp(((ev.clientY - rect.top) / rect.height) * 100, 1, 99));
+      handle.style.left = `${arrow.x}%`;
+      handle.style.top = `${arrow.y}%`;
+      renderArrows();
+    };
+
+    const onUp = (ev) => {
+      handle.releasePointerCapture(ev.pointerId);
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+      handle.classList.remove('dragging');
+      scheduleSave();
+      renderAll();
+    };
+
+    handle.addEventListener('pointermove', onMove);
+    handle.addEventListener('pointerup', onUp);
+    handle.addEventListener('pointercancel', onUp);
   });
 }
 
@@ -910,6 +1141,7 @@ function setupPinInteraction(pin, hs, idx) {
       hs.y = round1(yPct);
       pin.style.left = `${hs.x}%`;
       pin.style.top = `${hs.y}%`;
+      renderArrows();
     };
 
     const onUp = (ev) => {
@@ -978,9 +1210,43 @@ function renderInspectorEditor() {
 
   if (document.activeElement !== els.hsTitle) els.hsTitle.value = hs.title || '';
   if (document.activeElement !== els.hsBody) els.hsBody.value = hs.body || '';
+
+  const shape = hs.shape || 'circle';
+  const size = hs.size || 'md';
+  els.hsShape.value = shape;
   els.hsMarkerType.value = hs.markerType || 'number';
-  els.hsIconField.classList.toggle('hidden', hs.markerType !== 'icon');
+  els.hsMarkerTypeField.classList.toggle('hidden', shape !== 'circle');
+  els.hsIconField.classList.toggle('hidden', shape !== 'circle' || hs.markerType !== 'icon');
+  els.hsSizeField.classList.toggle('hidden', shape === 'box');
+  els.hsSizeGroup.querySelectorAll('.size-toggle-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.size === size);
+  });
   els.hsPulse.checked = hs.pulse !== false;
+
+  // Pekpilar / Träd-chips
+  const arrows = Array.isArray(hs.arrows) ? hs.arrows : [];
+  els.hsArrowsList.innerHTML = '';
+  arrows.forEach((arrow, aIdx) => {
+    const chip = document.createElement('span');
+    chip.className = 'tag-chip';
+    const label = document.createElement('span');
+    label.textContent = `↗ Pil ${aIdx + 1}`;
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'tag-chip-remove';
+    rmBtn.title = `Ta bort pil ${aIdx + 1}`;
+    rmBtn.textContent = '×';
+    rmBtn.addEventListener('click', () => {
+      hs.arrows = hs.arrows.filter((a) => a.id !== arrow.id);
+      scheduleSave();
+      renderAll();
+    });
+    chip.append(label, rmBtn);
+    els.hsArrowsList.appendChild(chip);
+  });
+  els.hsArrowsHint.textContent = arrows.length
+    ? 'Dra de små cirklarna i pilspetsarna på bilden (i valfri vinkel!). Klicka "+ Lägg till pil" för fler grenar.'
+    : 'Lägg till 1 eller flera pilar och dra pilspetsen dit du vill – perfekt för att peka utan att täcka detaljer!';
 
   // Uppdatera valda färger & ikoner
   els.colorPicker.querySelectorAll('.color-swatch').forEach((btn) => {
@@ -1098,6 +1364,8 @@ function addHotspotAt(xPct, yPct) {
   const nextNum = state.project.hotspots.length + 1;
   const prevColor = state.project.hotspots[state.project.hotspots.length - 1]?.color || '#2563eb';
   const prevType = state.project.hotspots[state.project.hotspots.length - 1]?.markerType || 'number';
+  const prevShape = state.project.hotspots[state.project.hotspots.length - 1]?.shape || 'circle';
+  const prevSize = state.project.hotspots[state.project.hotspots.length - 1]?.size || 'md';
 
   const hs = {
     id: generateId('hs'),
@@ -1106,9 +1374,14 @@ function addHotspotAt(xPct, yPct) {
     title: `Punkt ${nextNum}`,
     body: '',
     color: prevColor,
+    shape: prevShape,
+    size: prevSize,
+    width: 12,
+    height: 10,
     markerType: prevType,
     icon: 'i',
     pulse: true,
+    arrows: [],
     image: '',
     youtubeUrl: '',
     linkUrl: '',
@@ -2843,7 +3116,14 @@ function bindEvents() {
   // Panorera (dra runt) bilden när man är inzoomad
   els.canvasWrapper.addEventListener('pointerdown', (e) => {
     if (!state.project?.backgroundImage || state.zoom <= 1) return;
-    if (e.target.closest('.hotspot-pin') || e.target.closest('.zoom-controls')) return;
+    if (
+      e.target.closest('.hotspot-pin') ||
+      e.target.closest('.arrow-tip-handle') ||
+      e.target.closest('.box-resize-handle') ||
+      e.target.closest('.zoom-controls')
+    ) {
+      return;
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -2899,6 +3179,60 @@ function bindEvents() {
     if (!hs) return;
     hs.body = els.hsBody.value;
     scheduleSave();
+  });
+
+  // Rita om pilarna automatiskt när bilden laddas klart eller fönstret ändrar storlek
+  els.stageImage.addEventListener('load', () => renderArrows());
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => renderArrows());
+    ro.observe(els.stageImage);
+  }
+
+  els.hsShape.addEventListener('change', () => {
+    const hs = getSelectedHotspot();
+    if (!hs) return;
+    hs.shape = els.hsShape.value;
+    if (hs.shape === 'box') {
+      hs.width = hs.width || 12;
+      hs.height = hs.height || 10;
+    }
+    scheduleSave();
+    renderAll();
+  });
+
+  els.hsSizeGroup.querySelectorAll('.size-toggle-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const hs = getSelectedHotspot();
+      if (!hs) return;
+      hs.size = btn.dataset.size || 'md';
+      scheduleSave();
+      renderAll();
+    });
+  });
+
+  els.btnAddArrow.addEventListener('click', () => {
+    const hs = getSelectedHotspot();
+    if (!hs) return;
+    if (!Array.isArray(hs.arrows)) hs.arrows = [];
+
+    // Sprid nya pilar i snygga vinklar (träd) mot bildens mitt så de aldrig läggs ovanpå varandra
+    const count = hs.arrows.length;
+    const baseAngle = Math.atan2(50 - hs.y, 50 - hs.x);
+    const spread = count === 0 ? 0 : (count % 2 === 1 ? 1 : -1) * Math.ceil(count / 2) * 0.42;
+    const angle = baseAngle + spread;
+    const distPct = 13;
+
+    const targetX = round1(clamp(hs.x + Math.cos(angle) * distPct, 3, 97));
+    const targetY = round1(clamp(hs.y + Math.sin(angle) * distPct, 3, 97));
+
+    hs.arrows.push({
+      id: generateId('arr'),
+      x: targetX,
+      y: targetY
+    });
+    scheduleSave();
+    renderAll();
+    showToast('Pil tillagd! Dra den lilla pricken i pilspetsen dit du vill peka.');
   });
 
   els.hsMarkerType.addEventListener('change', () => {

@@ -335,10 +335,11 @@
             </div>
           </div>
 
-          <!-- Aktiv bild med punkter -->
+          <!-- Aktiv bild med punkter & pekpilar -->
           <div class="image-stage hidden" id="imageStage">
             <div class="image-frame" id="imageFrame">
               <img id="stageImage" class="stage-image" alt="Interaktiv bakgrundsbild" draggable="false" />
+              <svg id="arrowsLayer" class="arrows-layer" aria-hidden="true"></svg>
               <div id="hotspotsLayer" class="hotspots-layer" aria-label="Interaktiva punkter"></div>
             </div>
           </div>
@@ -491,7 +492,16 @@
           <!-- Utseende -->
           <div class="field-row">
             <div class="field">
-              <label class="field-label">Markörtyp</label>
+              <label class="field-label" for="hsShape">Form på markören</label>
+              <select id="hsShape" class="select">
+                <option value="circle">● Fylld cirkel (standard)</option>
+                <option value="ring">◯ Genomskinlig ring (täcker inte text)</option>
+                <option value="box">▭ Klickbar ruta / område</option>
+                <option value="label">🏷️ Textskylt (visar rubriken)</option>
+              </select>
+            </div>
+            <div class="field" id="hsMarkerTypeField">
+              <label class="field-label" for="hsMarkerType">Innehåll i cirkeln</label>
               <select id="hsMarkerType" class="select">
                 <option value="number">Siffra (1, 2, 3...)</option>
                 <option value="icon">Ikon</option>
@@ -504,6 +514,15 @@
             </div>
           </div>
 
+          <div class="field" id="hsSizeField">
+            <label class="field-label">Storlek</label>
+            <div class="size-toggle-group" id="hsSizeGroup" role="group" aria-label="Storlek på markören">
+              <button type="button" class="size-toggle-btn" data-size="sm">Liten</button>
+              <button type="button" class="size-toggle-btn active" data-size="md">Normal</button>
+              <button type="button" class="size-toggle-btn" data-size="lg">Stor</button>
+            </div>
+          </div>
+
           <div class="field">
             <label class="field-label">Färg på punkten</label>
             <div class="color-picker-row" id="colorPicker"></div>
@@ -513,6 +532,20 @@
             <input type="checkbox" id="hsPulse" checked />
             <span>Mjuk pulserande ring runt punkten</span>
           </label>
+
+          <!-- Pekpilar / Träd (1 eller flera pilar från samma punkt i 360°) -->
+          <div class="field arrows-editor-box">
+            <div class="field-label-row">
+              <label class="field-label" style="margin:0;">Pekpilar (träd från punkten)</label>
+              <button type="button" id="btnAddArrow" class="btn btn-secondary btn-xs">
+                + Lägg till pil
+              </button>
+            </div>
+            <div id="hsArrowsList" class="arrows-chips-list"></div>
+            <p class="field-micro-hint" id="hsArrowsHint">
+              Lägg till 1 eller flera pilar och dra pilspetsen dit du vill – perfekt för att peka utan att täcka detaljer!
+            </p>
+          </div>
 
           <hr class="divider" />
 
