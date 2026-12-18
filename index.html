@@ -60,6 +60,11 @@
           <span>Bibliotek</span>
         </button>
 
+        <button type="button" id="btnAdmin" class="btn btn-ghost admin-nav-btn hidden" title="Admin-panel: godkänn användare, rensa bilder och flytta ägarskap">
+          <span>🛡️ Admin</span>
+          <span id="adminPendingBadge" class="pending-badge hidden">0</span>
+        </button>
+
         <button type="button" id="btnAuth" class="btn btn-ghost" title="Logga in med ditt anonyma lärarkonto">
           <span class="auth-dot" id="authDot" aria-hidden="true"></span>
           <span id="authBtnLabel">Logga in</span>
@@ -111,24 +116,87 @@
           </div>
 
           <div class="home-login-card">
-            <h2>Logga in som lärare</h2>
-            <p class="muted-note" style="margin-bottom:16px;">
-              Logga in med ditt anonyma lärarkonto (t.ex. <strong>lärare1</strong>) för att skapa bilder och komma åt <em>Mitt material</em> och <em>Kollegors material</em>.
-            </p>
-            <form id="homeLoginForm" class="auth-form">
-              <div>
-                <label class="field-label" for="homeLoginUser">Lärarnamn</label>
-                <input type="text" id="homeLoginUser" class="input" placeholder="t.ex. lärare1" autocomplete="username" required />
-              </div>
-              <div>
-                <label class="field-label" for="homeLoginPass">Lösenord</label>
-                <input type="password" id="homeLoginPass" class="input" placeholder="Lösenord" autocomplete="current-password" required />
-              </div>
-              <div id="homeLoginError" class="auth-error hidden"></div>
-              <button type="submit" id="btnHomeLoginSubmit" class="btn btn-primary btn-lg" style="width:100%;">
+            <div class="auth-mode-tabs" role="tablist">
+              <button type="button" id="tabHomeLogin" class="auth-mode-tab active" role="tab" aria-selected="true">
                 Logga in
               </button>
-            </form>
+              <button type="button" id="tabHomeRegister" class="auth-mode-tab" role="tab" aria-selected="false">
+                Skapa konto
+              </button>
+            </div>
+
+            <!-- Logga in -->
+            <div id="homeLoginPane">
+              <p class="muted-note" style="margin-bottom:14px;">
+                Logga in med ditt användarnamn (t.ex. <strong>viktor</strong> eller <strong>anna</strong>) för att skapa bilder och komma åt kollegornas bibliotek.
+              </p>
+              <form id="homeLoginForm" class="auth-form">
+                <div>
+                  <label class="field-label" for="homeLoginUser">Användarnamn</label>
+                  <input type="text" id="homeLoginUser" class="input" placeholder="t.ex. viktor eller anna" autocomplete="username" required />
+                </div>
+                <div>
+                  <label class="field-label" for="homeLoginPass">Lösenord</label>
+                  <input type="password" id="homeLoginPass" class="input" placeholder="Lösenord" autocomplete="current-password" required />
+                </div>
+                <div id="homeLoginError" class="auth-error hidden"></div>
+                <button type="submit" id="btnHomeLoginSubmit" class="btn btn-primary btn-lg" style="width:100%;">
+                  Logga in
+                </button>
+              </form>
+            </div>
+
+            <!-- Skapa konto (ansökan som Viktor godkänner) -->
+            <div id="homeRegisterPane" class="hidden">
+              <p class="muted-note" style="margin-bottom:14px;">
+                Välj ett eget förnamn eller smeknamn (inte efternamn) och ett lösenord. När Viktor godkänt kontot kan du logga in!
+              </p>
+              <form id="homeRegisterForm" class="auth-form">
+                <div>
+                  <label class="field-label" for="homeRegUser">Önskat förnamn / smeknamn</label>
+                  <input type="text" id="homeRegUser" class="input" placeholder="t.ex. anna eller kalle-no" autocomplete="username" required />
+                </div>
+                <div>
+                  <label class="field-label" for="homeRegPass">Välj lösenord (minst 6 tecken)</label>
+                  <input type="password" id="homeRegPass" class="input" placeholder="Minst 6 tecken" autocomplete="new-password" minlength="6" required />
+                </div>
+                <div>
+                  <label class="field-label" for="homeRegPass2">Bekräfta lösenord</label>
+                  <input type="password" id="homeRegPass2" class="input" placeholder="Skriv lösenordet igen" autocomplete="new-password" minlength="6" required />
+                </div>
+                <div id="homeRegError" class="auth-error hidden"></div>
+                <button type="submit" id="btnHomeRegSubmit" class="btn btn-primary btn-lg" style="width:100%;">
+                  Skapa konto & ansök
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- Väntar på godkännande / Spärrat konto -->
+        <div id="homePending" class="home-pending hidden">
+          <div class="pending-card">
+            <div class="pending-icon" id="pendingIcon" aria-hidden="true">⏳</div>
+            <h1 id="pendingTitle" class="pending-title">Ditt konto väntar på godkännande</h1>
+            <p id="pendingMessage" class="pending-text"></p>
+
+            <div id="pendingNotifyActions" class="pending-actions">
+              <a id="btnNotifyAdminGmail" class="btn btn-primary btn-lg" target="_blank" rel="noopener noreferrer">
+                ✉️ Meddela Viktor (öppnar Gmail)
+              </a>
+              <button type="button" id="btnCopyNotifyMsg" class="btn btn-secondary btn-lg">
+                📋 Kopiera meddelande (för chatt/mejl)
+              </button>
+            </div>
+
+            <div class="pending-secondary-actions">
+              <button type="button" id="btnCheckApproval" class="btn btn-ghost">
+                🔄 Kontrollera om jag är godkänd
+              </button>
+              <button type="button" id="btnPendingLogout" class="btn btn-ghost">
+                Logga ut
+              </button>
+            </div>
           </div>
         </div>
 
@@ -522,6 +590,28 @@
 
         <div id="projectsGrid" class="projects-grid"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Admin-panel (endast synlig för Viktor) -->
+  <div id="adminModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+    <div class="dialog-modal dialog-modal-wide">
+      <div class="dialog-header">
+        <h2 id="adminModalTitle">🛡️ Admin-panel</h2>
+        <button type="button" id="btnCloseAdmin" class="icon-btn" aria-label="Stäng">✕</button>
+      </div>
+      <div class="library-tabs" role="tablist">
+        <button type="button" id="adminTabUsers" class="lib-tab active" role="tab" aria-selected="true">
+          Användare & godkännande
+        </button>
+        <button type="button" id="adminTabImages" class="lib-tab" role="tab" aria-selected="false">
+          Alla bilder (rensning)
+        </button>
+        <button type="button" id="adminTabTransfer" class="lib-tab" role="tab" aria-selected="false">
+          Flytta bilder
+        </button>
+      </div>
+      <div class="dialog-body" id="adminModalBody"></div>
     </div>
   </div>
 

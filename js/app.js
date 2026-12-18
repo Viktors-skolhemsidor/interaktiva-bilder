@@ -18,15 +18,22 @@ import {
   setActiveProjectId
 } from './storage.js';
 import {
+  buildAdminNotifyLinks,
   buildShareUrl,
   deletePublishedProject,
   fetchAllPublishedProjects,
+  fetchAllUsersForAdmin,
   fetchPublishedProject,
   isCloudConfigured,
   publishProjectToCloud,
+  refreshCurrentUserProfile,
+  registerTeacher,
+  saveUserFavorites,
+  setUserApprovalStatus,
   signInTeacher,
   signOutTeacher,
-  subscribeAuthState
+  subscribeAuthState,
+  transferImagesBetweenUsers
 } from './firebase.js';
 import { downloadStandaloneHtml } from './exporter.js';
 
@@ -75,9 +82,11 @@ const state = {
   panX: 0,
   panY: 0,
   suppressNextStageClick: false,
-  user: null, // { uid, email, label } | null
+  user: null, // { uid, email, username, label, status, isAdmin, favorites } | null
   libraryTab: 'mine', // 'mine' | 'colleagues'
   cloudProjects: [],
+  adminUsers: [],
+  adminTab: 'users', // 'users' | 'images' | 'transfer'
   afterLoginAction: null,
   selectedTagsByTab: {
     mine: new Set(),
@@ -94,12 +103,31 @@ const els = {
   btnGoHome: $('btnGoHome'),
   homeView: $('homeView'),
   homeGuest: $('homeGuest'),
+  homePending: $('homePending'),
+  pendingIcon: $('pendingIcon'),
+  pendingTitle: $('pendingTitle'),
+  pendingMessage: $('pendingMessage'),
+  pendingNotifyActions: $('pendingNotifyActions'),
+  btnNotifyAdminGmail: $('btnNotifyAdminGmail'),
+  btnCopyNotifyMsg: $('btnCopyNotifyMsg'),
+  btnCheckApproval: $('btnCheckApproval'),
+  btnPendingLogout: $('btnPendingLogout'),
   homeDashboard: $('homeDashboard'),
+  tabHomeLogin: $('tabHomeLogin'),
+  tabHomeRegister: $('tabHomeRegister'),
+  homeLoginPane: $('homeLoginPane'),
+  homeRegisterPane: $('homeRegisterPane'),
   homeLoginForm: $('homeLoginForm'),
   homeLoginUser: $('homeLoginUser'),
   homeLoginPass: $('homeLoginPass'),
   homeLoginError: $('homeLoginError'),
   btnHomeLoginSubmit: $('btnHomeLoginSubmit'),
+  homeRegisterForm: $('homeRegisterForm'),
+  homeRegUser: $('homeRegUser'),
+  homeRegPass: $('homeRegPass'),
+  homeRegPass2: $('homeRegPass2'),
+  homeRegError: $('homeRegError'),
+  btnHomeRegSubmit: $('btnHomeRegSubmit'),
   dashboardTitle: $('dashboardTitle'),
   dashboardSubtitle: $('dashboardSubtitle'),
   btnHomeNewProject: $('btnHomeNewProject'),
@@ -122,6 +150,8 @@ const els = {
   btnModeEdit: $('btnModeEdit'),
   btnModePresent: $('btnModePresent'),
   btnProjects: $('btnProjects'),
+  btnAdmin: $('btnAdmin'),
+  adminPendingBadge: $('adminPendingBadge'),
   btnAuth: $('btnAuth'),
   authDot: $('authDot'),
   authBtnLabel: $('authBtnLabel'),
@@ -228,6 +258,13 @@ const els = {
   btnNewDemo: $('btnNewDemo'),
   projectsGrid: $('projectsGrid'),
 
+  adminModalBackdrop: $('adminModalBackdrop'),
+  btnCloseAdmin: $('btnCloseAdmin'),
+  adminTabUsers: $('adminTabUsers'),
+  adminTabImages: $('adminTabImages'),
+  adminTabTransfer: $('adminTabTransfer'),
+  adminModalBody: $('adminModalBody'),
+
   authModalBackdrop: $('authModalBackdrop'),
   btnCloseAuth: $('btnCloseAuth'),
   authModalBody: $('authModalBody'),
@@ -280,13 +317,19 @@ async function init() {
       updateAuthUi();
       if (state.isSharedView) return;
 
-      if (!user) {
-        // Utloggad: lås tillbaka till inloggningssidan och rensa molnlistan
+      if (!user || user.status !== 'approved') {
+        // Utloggad eller ej godkänd ännu: rensa molnlistan och visa inloggning/vänteskärm
         state.cloudProjects = [];
+        state.adminUsers = [];
         els.projectsModalBackdrop.classList.add('hidden');
         els.publishModalBackdrop.classList.add('hidden');
+        els.adminModalBackdrop.classList.add('hidden');
         setView('home');
         return;
+      }
+
+      if (user.isAdmin) {
+        refreshAdminUsers().catch(() => {});
       }
 
       if (state.view === 'home') {
@@ -301,9 +344,13 @@ async function init() {
   await renderHomeView();
 }
 
+function isApprovedUser() {
+  return Boolean(state.user && (state.user.isAdmin || state.user.status === 'approved'));
+}
+
 function setView(view) {
-  // Tillåt aldrig redigerarvyn för utloggade (utom via delad ?id=-länk)
-  if (view === 'editor' && !state.isSharedView && !state.user) {
+  // Tillåt aldrig redigerarvyn för utloggade eller icke-godkända (utom via delad ?id=-länk)
+  if (view === 'editor' && !state.isSharedView && !isApprovedUser()) {
     view = 'home';
   }
   state.view = view;
@@ -319,15 +366,39 @@ function setView(view) {
 async function renderHomeView() {
   if (state.view !== 'home') return;
 
-  const isLoggedIn = Boolean(state.user);
-  els.homeGuest.classList.toggle('hidden', isLoggedIn);
-  els.homeDashboard.classList.toggle('hidden', !isLoggedIn);
-  els.btnAuth.classList.toggle('hidden', !isLoggedIn);
-  if (!isLoggedIn) return;
+  const loggedIn = Boolean(state.user);
+  const approved = isApprovedUser();
+
+  els.homeGuest.classList.toggle('hidden', loggedIn);
+  els.homePending.classList.toggle('hidden', !loggedIn || approved);
+  els.homeDashboard.classList.toggle('hidden', !approved);
+  els.btnAuth.classList.toggle('hidden', !loggedIn);
+  els.btnAdmin.classList.toggle('hidden', !(state.user && state.user.isAdmin));
+
+  if (!loggedIn) return;
+
+  if (!approved) {
+    const isDisabled = state.user.status === 'disabled';
+    els.pendingIcon.textContent = isDisabled ? '🚫' : '⏳';
+    els.pendingTitle.textContent = isDisabled
+      ? 'Kontot är inaktiverat'
+      : 'Ditt konto väntar på godkännande';
+    els.pendingMessage.textContent = isDisabled
+      ? `Kontot "${state.user.label}" är för närvarande spärrat. Hör av dig till Viktor om du tror det blivit fel.`
+      : `Välkommen ${state.user.label}! Ditt konto är skapat men behöver godkännas av Viktor innan du kommer in i biblioteket. Klicka på knappen nedan för att skicka ett snabbt meddelande till honom.`;
+
+    els.pendingNotifyActions.classList.toggle('hidden', isDisabled);
+    if (!isDisabled) {
+      const links = buildAdminNotifyLinks(state.user.label);
+      els.btnNotifyAdminGmail.href = links.gmailUrl;
+      els.btnCopyNotifyMsg.dataset.msg = links.body;
+    }
+    return;
+  }
 
   els.dashboardTitle.textContent = `Välkommen, ${state.user.label}!`;
   els.dashboardSubtitle.textContent =
-    'Här hittar du dina egna interaktiva bilder och material som dina kollegor valt att dela.';
+    'Här hittar du dina egna interaktiva bilder, stjärnmarkerade favoriter och kollegornas delade material.';
 
   const isMine = state.libraryTab === 'mine';
   els.homeTabMine.classList.toggle('active', isMine);
@@ -544,13 +615,47 @@ function loadProjectIntoState(project) {
 function updateAuthUi() {
   if (!els.authDot || !els.authBtnLabel) return;
   if (state.user) {
-    els.authDot.classList.add('online');
+    els.authDot.classList.toggle('online', isApprovedUser());
     els.authBtnLabel.textContent = state.user.label;
     els.btnAuth.title = `Inloggad som ${state.user.label} – klicka för att byta konto eller logga ut`;
+    els.btnAdmin.classList.toggle('hidden', !state.user.isAdmin);
   } else {
     els.authDot.classList.remove('online');
     els.authBtnLabel.textContent = 'Logga in';
     els.btnAuth.title = 'Logga in med ditt anonyma lärarkonto';
+    els.btnAdmin.classList.add('hidden');
+  }
+}
+
+function isFavoriteProject(publishedId) {
+  if (!publishedId || !state.user || !Array.isArray(state.user.favorites)) return false;
+  return state.user.favorites.includes(publishedId);
+}
+
+async function toggleFavoriteProject(publishedId, title = '') {
+  if (!publishedId || !state.user) return;
+  const current = Array.isArray(state.user.favorites) ? [...state.user.favorites] : [];
+  const exists = current.includes(publishedId);
+  const next = exists ? current.filter((id) => id !== publishedId) : [...current, publishedId];
+
+  // Optimistisk uppdatering för blixtsnabb känsla
+  state.user.favorites = next;
+  if (state.view === 'home') await renderHomeView();
+  if (!els.projectsModalBackdrop.classList.contains('hidden')) await renderLibrary();
+
+  try {
+    state.user.favorites = await saveUserFavorites(next);
+    showToast(
+      exists
+        ? `Tog bort "${title || 'bilden'}" från dina favoriter`
+        : `★ Sparade "${title || 'bilden'}" i Mitt material!`
+    );
+  } catch (err) {
+    state.user.favorites = current;
+    showToast('Kunde inte spara favoriten just nu.');
+    console.error(err);
+    if (state.view === 'home') await renderHomeView();
+    if (!els.projectsModalBackdrop.classList.contains('hidden')) await renderLibrary();
   }
 }
 
@@ -1229,16 +1334,29 @@ async function renderLibrary() {
 async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
   const localProjects = await getAllProjects();
 
-  // Lägg även till bilder som inloggad lärare publicerat från t.ex. en annan dator (jobbet/hemma!)
+  // Slå ihop: (1) lokala utkast/bilder, (2) egna publicerade molnbilder, (3) stjärnmarkerade kollegabilder (favoriter ★)
   const merged = [...localProjects];
   if (state.user) {
     els.myMaterialAuthHint.textContent = `Inloggad som ${state.user.label}`;
     const localPubIds = new Set(localProjects.map((p) => p.publishedId).filter(Boolean));
+    const favIds = new Set(state.user.favorites || []);
+
+    // Egna molnbilder skapade på annan dator
     state.cloudProjects
       .filter((p) => p.ownerUid === state.user.uid && !localPubIds.has(p.publishedId))
       .forEach((cloudProj) => merged.push({ ...cloudProj, _cloudOnly: true }));
+
+    // Lånade favoriter (★) från kollegor
+    state.cloudProjects
+      .filter(
+        (p) =>
+          p.ownerUid !== state.user.uid &&
+          p.sharedWithColleagues !== false &&
+          favIds.has(p.publishedId)
+      )
+      .forEach((favProj) => merged.push({ ...favProj, _isFavorite: true }));
   } else {
-    els.myMaterialAuthHint.textContent = 'Logga in för att synka dina publicerade bilder mellan datorer';
+    els.myMaterialAuthHint.textContent = 'Logga in för att synka dina bilder mellan datorer';
   }
 
   const reRender = () => renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl });
@@ -1256,17 +1374,133 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
   if (!filtered.length) {
     container.innerHTML = hasFilter
       ? '<p class="muted-note">Inga av dina bilder matchade filtret. Klicka på <strong>Rensa filter</strong> för att se alla.</p>'
-      : '<p class="muted-note">Inga sparade bilder ännu. Klicka <strong>+ Skapa ny bild</strong> för att börja!</p>';
+      : '<p class="muted-note">Inga sparade bilder ännu. Klicka <strong>+ Skapa ny bild</strong> eller stjärnmarkera (★) en kollegas bild!</p>';
     return;
   }
 
   filtered.forEach((proj) => {
     const card = document.createElement('div');
     card.className = 'project-card';
-    if (state.view === 'editor' && state.project && (proj.id === state.project.id || (proj.publishedId && proj.publishedId === state.project.publishedId))) {
+    if (
+      state.view === 'editor' &&
+      state.project &&
+      (proj.id === state.project.id || (proj.publishedId && proj.publishedId === state.project.publishedId))
+    ) {
       card.classList.add('current');
     }
 
+    // Lånad favoritbild från kollega
+    if (proj._isFavorite) {
+      const openForLesson = () => {
+        loadProjectIntoState({ ...proj, _isFavorite: undefined });
+        setView('editor');
+        setMode('present');
+        els.projectsModalBackdrop.classList.add('hidden');
+        showToast(`Visar "${proj.title || 'bilden'}" i Elevläge`);
+      };
+
+      const thumb = document.createElement('div');
+      thumb.className = 'project-card-thumb';
+      if (proj.backgroundImage) {
+        const img = document.createElement('img');
+        img.src = proj.backgroundImage;
+        img.alt = proj.title || '';
+        thumb.appendChild(img);
+      } else {
+        thumb.innerHTML = '<span class="muted-small">Ingen förhandsvisning</span>';
+      }
+
+      const starBtn = document.createElement('button');
+      starBtn.type = 'button';
+      starBtn.className = 'fav-star-btn active';
+      starBtn.title = 'Ta bort från dina favoriter i Mitt material';
+      starBtn.textContent = '★';
+      starBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFavoriteProject(proj.publishedId, proj.title);
+      });
+      thumb.appendChild(starBtn);
+      thumb.addEventListener('click', openForLesson);
+
+      const body = document.createElement('div');
+      body.className = 'project-card-body';
+
+      const info = document.createElement('div');
+      info.className = 'project-card-info';
+      const titleDiv = document.createElement('div');
+      titleDiv.className = 'project-card-title';
+      titleDiv.textContent = proj.title || 'Interaktiv bild';
+
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'project-card-meta';
+      metaDiv.textContent = `Från ${proj.ownerLabel || 'Kollega'} · ${(proj.hotspots || []).length} punkter`;
+
+      const badges = document.createElement('div');
+      badges.className = 'project-card-badges';
+      const favBadge = document.createElement('span');
+      favBadge.className = 'card-badge favorite';
+      favBadge.textContent = '★ Lånad';
+      badges.appendChild(favBadge);
+
+      getProjectTags(proj).forEach((tag) => {
+        const tagBadge = document.createElement('span');
+        tagBadge.className = 'card-badge subject';
+        tagBadge.textContent = tag;
+        badges.appendChild(tagBadge);
+      });
+
+      info.append(titleDiv, metaDiv, badges);
+      info.addEventListener('click', openForLesson);
+      body.appendChild(info);
+
+      const actions = document.createElement('div');
+      actions.className = 'project-card-actions';
+
+      const btnShow = document.createElement('button');
+      btnShow.type = 'button';
+      btnShow.className = 'btn btn-primary btn-xs';
+      btnShow.textContent = '👁️ Visa';
+      btnShow.addEventListener('click', openForLesson);
+
+      const btnLink = document.createElement('button');
+      btnLink.type = 'button';
+      btnLink.className = 'btn btn-secondary btn-xs';
+      btnLink.textContent = '🔗 Elevlänk';
+      btnLink.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(buildShareUrl(proj.publishedId));
+        showToast('Elevlänken kopierades!');
+      });
+
+      const btnCopy = document.createElement('button');
+      btnCopy.type = 'button';
+      btnCopy.className = 'btn btn-ghost btn-xs';
+      btnCopy.textContent = '📋 Kopiera';
+      btnCopy.title = 'Skapa en egen redigerbar variant';
+      btnCopy.addEventListener('click', async () => {
+        const copy = {
+          ...proj,
+          _isFavorite: undefined,
+          id: generateId('proj'),
+          title: `${proj.title || 'Interaktiv bild'} (kopia)`,
+          publishedId: '',
+          ownerUid: '',
+          ownerLabel: ''
+        };
+        await saveProjectLocal(copy);
+        loadProjectIntoState(copy);
+        setView('editor');
+        setMode('edit');
+        els.projectsModalBackdrop.classList.add('hidden');
+        showToast('Kopierad till dina utkast – nu kan du redigera din egen variant!');
+      });
+
+      actions.append(btnShow, btnLink, btnCopy);
+      card.append(thumb, body, actions);
+      container.appendChild(card);
+      return;
+    }
+
+    // Egen bild (lokalt utkast eller egen publicerad bild)
     const openProject = async () => {
       const toLoad = proj._cloudOnly ? { ...proj, _cloudOnly: undefined } : proj;
       if (proj._cloudOnly) {
@@ -1326,42 +1560,48 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
 
     info.append(titleDiv, metaDiv, badges);
     info.addEventListener('click', openProject);
+    body.appendChild(info);
 
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'icon-btn danger';
-    delBtn.title = 'Ta bort bild';
-    delBtn.textContent = '🗑';
-    delBtn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const msg = proj.publishedId
-        ? `Vill du ta bort "${proj.title || 'bilden'}"? (Den tas även bort från molnet om du äger den.)`
-        : `Vill du ta bort "${proj.title || 'projektet'}" från den här datorn?`;
-      if (!confirm(msg)) return;
+    // KLANTSKYDD: Opublicerade lokala utkast får lärare rensa själva;
+    // publicerade bilder i biblioteket/molnet får BARA Admin radera!
+    const canDelete = !proj.publishedId || Boolean(state.user?.isAdmin);
+    if (canDelete) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'icon-btn danger';
+      delBtn.title = proj.publishedId ? 'Radera publicerad bild (Admin)' : 'Ta bort lokalt utkast';
+      delBtn.textContent = '🗑';
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const msg = proj.publishedId
+          ? `Admin: Vill du radera den publicerade bilden "${proj.title || 'bilden'}" permanent från molnet?`
+          : `Vill du ta bort det lokala utkastet "${proj.title || 'projektet'}"?`;
+        if (!confirm(msg)) return;
 
-      if (proj.publishedId && state.user && proj.ownerUid === state.user.uid) {
-        try {
-          await deletePublishedProject(proj.publishedId);
-          state.cloudProjects = state.cloudProjects.filter((c) => c.publishedId !== proj.publishedId);
-        } catch (err) {
-          showToast(err.message);
+        if (proj.publishedId && state.user?.isAdmin) {
+          try {
+            await deletePublishedProject(proj.publishedId);
+            state.cloudProjects = state.cloudProjects.filter((c) => c.publishedId !== proj.publishedId);
+          } catch (err) {
+            showToast(err.message);
+            return;
+          }
         }
-      }
-      if (!proj._cloudOnly) {
-        await deleteProjectLocal(proj.id);
-      }
-      if (state.project?.id === proj.id) {
-        const rest = await getAllProjects();
-        if (rest[0]) loadProjectIntoState(rest[0]);
-        else state.project = null;
-      }
-      await refreshKnownTagSuggestions();
-      if (!els.projectsModalBackdrop.classList.contains('hidden')) await renderLibrary();
-      if (state.view === 'home') await renderHomeView();
-      showToast('Bilden togs bort.');
-    });
-
-    body.append(info, delBtn);
+        if (!proj._cloudOnly) {
+          await deleteProjectLocal(proj.id);
+        }
+        if (state.project?.id === proj.id) {
+          const rest = await getAllProjects();
+          if (rest[0]) loadProjectIntoState(rest[0]);
+          else state.project = null;
+        }
+        await refreshKnownTagSuggestions();
+        if (!els.projectsModalBackdrop.classList.contains('hidden')) await renderLibrary();
+        if (state.view === 'home') await renderHomeView();
+        showToast(proj.publishedId ? 'Publicerad bild raderad.' : 'Utkastet togs bort.');
+      });
+      body.appendChild(delBtn);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'project-card-actions';
@@ -1448,6 +1688,21 @@ function renderColleaguesMaterialInto({ container, searchEl, sortEl, tagBarEl })
     } else {
       thumb.innerHTML = '<span class="muted-small">Ingen förhandsvisning</span>';
     }
+
+    // Favoritstjärna (★) för att låna kollegans bild till sitt eget "Mitt material"
+    const isFav = isFavoriteProject(proj.publishedId);
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    starBtn.className = isFav ? 'fav-star-btn active' : 'fav-star-btn';
+    starBtn.title = isFav
+      ? 'Sparad i Mitt material – klicka för att ta bort'
+      : 'Stjärnmarkera för att låna till Mitt material';
+    starBtn.textContent = isFav ? '★' : '☆';
+    starBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleFavoriteProject(proj.publishedId, proj.title);
+    });
+    thumb.appendChild(starBtn);
     thumb.addEventListener('click', openForLesson);
 
     const body = document.createElement('div');
@@ -1521,6 +1776,378 @@ function renderColleaguesMaterialInto({ container, searchEl, sortEl, tagBarEl })
     card.append(thumb, body, actions);
     container.appendChild(card);
   });
+}
+
+/* ---------- Admin-panel (endast Viktor) ---------- */
+
+async function refreshAdminUsers() {
+  if (!state.user?.isAdmin) return;
+  try {
+    state.adminUsers = await fetchAllUsersForAdmin();
+    updateAdminBadge();
+  } catch (err) {
+    console.warn('Kunde inte hämta användarlista för Admin:', err);
+  }
+}
+
+function updateAdminBadge() {
+  if (!els.adminPendingBadge) return;
+  const pendingCount = state.adminUsers.filter((u) => u.status === 'pending').length;
+  els.adminPendingBadge.textContent = String(pendingCount);
+  els.adminPendingBadge.classList.toggle('hidden', pendingCount === 0);
+}
+
+async function openAdminModal(defaultTab = 'users') {
+  if (!state.user?.isAdmin) return;
+  state.adminTab = defaultTab;
+  els.adminModalBackdrop.classList.remove('hidden');
+  els.adminModalBody.innerHTML = '<p class="muted-note">Laddar admin-data...</p>';
+  updateAdminTabsUi();
+
+  await Promise.all([refreshAdminUsers(), refreshCloudProjects()]);
+  renderAdminModal();
+}
+
+function updateAdminTabsUi() {
+  const map = {
+    users: els.adminTabUsers,
+    images: els.adminTabImages,
+    transfer: els.adminTabTransfer
+  };
+  Object.entries(map).forEach(([key, btn]) => {
+    const active = state.adminTab === key;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+}
+
+function renderAdminModal() {
+  if (!state.user?.isAdmin) return;
+  updateAdminTabsUi();
+  els.adminModalBody.innerHTML = '';
+
+  if (state.adminTab === 'users') {
+    renderAdminUsersTab();
+  } else if (state.adminTab === 'images') {
+    renderAdminImagesTab();
+  } else {
+    renderAdminTransferTab();
+  }
+}
+
+function renderAdminUsersTab() {
+  const imageCounts = new Map();
+  state.cloudProjects.forEach((p) => {
+    if (!p.ownerUid) return;
+    imageCounts.set(p.ownerUid, (imageCounts.get(p.ownerUid) || 0) + 1);
+  });
+
+  const pending = state.adminUsers.filter((u) => u.status === 'pending');
+  const active = state.adminUsers.filter((u) => u.status === 'approved');
+  const disabled = state.adminUsers.filter((u) => u.status === 'disabled');
+
+  const buildUserList = (title, list, emptyText) => {
+    const h = document.createElement('h3');
+    h.className = 'admin-section-title';
+    h.textContent = `${title} (${list.length})`;
+    els.adminModalBody.appendChild(h);
+
+    if (!list.length) {
+      const p = document.createElement('p');
+      p.className = 'muted-note';
+      p.style.marginBottom = '18px';
+      p.textContent = emptyText;
+      els.adminModalBody.appendChild(p);
+      return;
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'admin-list';
+
+    list.forEach((u) => {
+      const row = document.createElement('div');
+      row.className = u.status === 'pending' ? 'admin-row pending-row' : 'admin-row';
+
+      const info = document.createElement('div');
+      info.className = 'admin-row-info';
+
+      const count = imageCounts.get(u.uid) || 0;
+      const pillClass = u.isAdmin ? 'admin' : u.status;
+      const pillText = u.isAdmin
+        ? 'Admin'
+        : u.status === 'approved'
+          ? 'Godkänd'
+          : u.status === 'pending'
+            ? 'Väntar'
+            : 'Spärrad';
+
+      const textBox = document.createElement('div');
+      textBox.innerHTML = `
+        <div class="admin-row-title">${escapeHtml(u.label)} <span class="status-pill ${pillClass}">${pillText}</span></div>
+        <div class="admin-row-meta">Användarnamn: <code>${escapeHtml(u.username)}</code> · ${count} publicerade bilder</div>
+      `;
+      info.appendChild(textBox);
+
+      const actions = document.createElement('div');
+      actions.className = 'admin-row-actions';
+
+      if (!u.isAdmin) {
+        if (u.status === 'pending') {
+          const btnApprove = document.createElement('button');
+          btnApprove.type = 'button';
+          btnApprove.className = 'btn btn-primary btn-xs';
+          btnApprove.textContent = '✓ Godkänn';
+          btnApprove.addEventListener('click', async () => {
+            await setUserApprovalStatus(u.uid, 'approved');
+            await refreshAdminUsers();
+            renderAdminModal();
+            showToast(`${u.label} är nu godkänd!`);
+          });
+
+          const btnDeny = document.createElement('button');
+          btnDeny.type = 'button';
+          btnDeny.className = 'btn btn-ghost btn-xs';
+          btnDeny.style.color = '#dc2626';
+          btnDeny.textContent = '✕ Neka';
+          btnDeny.addEventListener('click', async () => {
+            await setUserApprovalStatus(u.uid, 'disabled');
+            await refreshAdminUsers();
+            renderAdminModal();
+            showToast(`${u.label} nekades.`);
+          });
+          actions.append(btnApprove, btnDeny);
+        } else if (u.status === 'approved') {
+          const btnDisable = document.createElement('button');
+          btnDisable.type = 'button';
+          btnDisable.className = 'btn btn-secondary btn-xs';
+          btnDisable.textContent = 'Spärra';
+          btnDisable.addEventListener('click', async () => {
+            if (!confirm(`Vill du spärra kontot "${u.label}"? (Deras publicerade bilder ligger kvar.)`)) return;
+            await setUserApprovalStatus(u.uid, 'disabled');
+            await refreshAdminUsers();
+            renderAdminModal();
+            showToast(`${u.label} spärrades.`);
+          });
+          actions.appendChild(btnDisable);
+        } else {
+          const btnEnable = document.createElement('button');
+          btnEnable.type = 'button';
+          btnEnable.className = 'btn btn-secondary btn-xs';
+          btnEnable.textContent = 'Återaktivera';
+          btnEnable.addEventListener('click', async () => {
+            await setUserApprovalStatus(u.uid, 'approved');
+            await refreshAdminUsers();
+            renderAdminModal();
+            showToast(`${u.label} är nu aktiv igen!`);
+          });
+          actions.appendChild(btnEnable);
+        }
+      }
+
+      row.append(info, actions);
+      wrap.appendChild(row);
+    });
+
+    els.adminModalBody.appendChild(wrap);
+  };
+
+  buildUserList('Väntar på godkännande', pending, 'Inga nya ansökningar just nu.');
+  buildUserList('Godkända konton', active, 'Inga godkända användare ännu.');
+  if (disabled.length) {
+    buildUserList('Spärrade / nekade konton', disabled, '');
+  }
+}
+
+function renderAdminImagesTab() {
+  const h = document.createElement('h3');
+  h.className = 'admin-section-title';
+  h.textContent = `Alla publicerade bilder i molnet (${state.cloudProjects.length})`;
+  els.adminModalBody.appendChild(h);
+
+  if (!state.cloudProjects.length) {
+    els.adminModalBody.innerHTML += '<p class="muted-note">Det finns inga publicerade bilder i molnet ännu.</p>';
+    return;
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'admin-list';
+
+  state.cloudProjects.forEach((proj) => {
+    const row = document.createElement('div');
+    row.className = 'admin-row';
+
+    const info = document.createElement('div');
+    info.className = 'admin-row-info';
+
+    if (proj.backgroundImage) {
+      const img = document.createElement('img');
+      img.className = 'admin-row-thumb';
+      img.src = proj.backgroundImage;
+      img.alt = '';
+      info.appendChild(img);
+    }
+
+    const kb = estimateProjectSizeKB(proj);
+    const tags = getProjectTags(proj).join(', ');
+    const vis = proj.sharedWithColleagues === false ? '🔒 Endast länk' : '🌐 Kollegabibliotek';
+
+    const textBox = document.createElement('div');
+    textBox.innerHTML = `
+      <div class="admin-row-title">${escapeHtml(proj.title || 'Namnlös bild')}</div>
+      <div class="admin-row-meta">
+        Skapad av <strong>${escapeHtml(proj.ownerLabel || 'Okänd')}</strong> · ${vis} · ${(proj.hotspots || []).length} punkter · ~${kb} KB
+        ${tags ? ` · Taggar: ${escapeHtml(tags)}` : ''}
+      </div>
+    `;
+    info.appendChild(textBox);
+
+    const actions = document.createElement('div');
+    actions.className = 'admin-row-actions';
+
+    const btnOpen = document.createElement('button');
+    btnOpen.type = 'button';
+    btnOpen.className = 'btn btn-secondary btn-xs';
+    btnOpen.textContent = '👁️ Visa';
+    btnOpen.addEventListener('click', () => {
+      loadProjectIntoState({ ...proj });
+      setView('editor');
+      setMode('present');
+      els.adminModalBackdrop.classList.add('hidden');
+    });
+
+    const btnDel = document.createElement('button');
+    btnDel.type = 'button';
+    btnDel.className = 'btn btn-ghost btn-xs';
+    btnDel.style.color = '#dc2626';
+    btnDel.textContent = '🗑 Radera';
+    btnDel.addEventListener('click', async () => {
+      if (!confirm(`Vill du permanent radera "${proj.title || 'bilden'}" (skapad av ${proj.ownerLabel || 'okänd'}) från molnet?`)) {
+        return;
+      }
+      try {
+        await deletePublishedProject(proj.publishedId);
+        state.cloudProjects = state.cloudProjects.filter((c) => c.publishedId !== proj.publishedId);
+        renderAdminModal();
+        if (state.view === 'home') await renderHomeView();
+        showToast('Bilden raderades permanent från molnet.');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    actions.append(btnOpen, btnDel);
+    row.append(info, actions);
+    wrap.appendChild(row);
+  });
+
+  els.adminModalBody.appendChild(wrap);
+}
+
+function renderAdminTransferTab() {
+  // Samla alla konton som äger minst en bild (även äldre konton som ännu inte skapat profil i users/)
+  const ownersMap = new Map();
+  state.adminUsers.forEach((u) => {
+    ownersMap.set(u.uid, { uid: u.uid, label: u.label, count: 0 });
+  });
+  state.cloudProjects.forEach((p) => {
+    if (!p.ownerUid) return;
+    if (!ownersMap.has(p.ownerUid)) {
+      ownersMap.set(p.ownerUid, {
+        uid: p.ownerUid,
+        label: p.ownerLabel || `Konto (${p.ownerUid.slice(0, 6)})`,
+        count: 0
+      });
+    }
+    ownersMap.get(p.ownerUid).count++;
+  });
+
+  const fromOptions = Array.from(ownersMap.values())
+    .filter((o) => o.count > 0)
+    .sort((a, b) => a.label.localeCompare(b.label, 'sv'));
+
+  const toOptions = state.adminUsers
+    .filter((u) => u.status === 'approved')
+    .sort((a, b) => a.label.localeCompare(b.label, 'sv'));
+
+  const card = document.createElement('div');
+  card.className = 'transfer-card';
+  card.innerHTML = `
+    <div>
+      <h3 style="margin:0 0 6px;font-size:15px;">🔄 Flytta bilder mellan konton</h3>
+      <p class="muted-note">
+        Perfekt om en kollega glömt sitt lösenord och skapat ett nytt konto (t.ex. från <code>anna</code> → <code>anna2</code>), eller om du vill flytta gamla testbilder till ditt <code>Viktor</code>-konto.
+      </p>
+    </div>
+    <div class="field" style="margin:0;">
+      <label class="field-label" for="transferFromSelect">Flytta alla publicerade bilder FRÅN:</label>
+      <select id="transferFromSelect" class="select"></select>
+    </div>
+    <div class="field" style="margin:0;">
+      <label class="field-label" for="transferToSelect">TILL nytt konto:</label>
+      <select id="transferToSelect" class="select"></select>
+    </div>
+    <div>
+      <button type="button" id="btnRunTransfer" class="btn btn-primary">Flytta bilder →</button>
+    </div>
+  `;
+
+  const fromSel = card.querySelector('#transferFromSelect');
+  const toSel = card.querySelector('#transferToSelect');
+  const runBtn = card.querySelector('#btnRunTransfer');
+
+  if (!fromOptions.length) {
+    fromSel.innerHTML = '<option value="">Inga publicerade bilder att flytta</option>';
+    runBtn.disabled = true;
+  } else {
+    fromOptions.forEach((o) => {
+      const opt = document.createElement('option');
+      opt.value = o.uid;
+      opt.textContent = `${o.label} (${o.count} publicerade bilder)`;
+      fromSel.appendChild(opt);
+    });
+  }
+
+  if (!toOptions.length) {
+    toSel.innerHTML = '<option value="">Inga godkända konton hittades</option>';
+    runBtn.disabled = true;
+  } else {
+    toOptions.forEach((u) => {
+      const opt = document.createElement('option');
+      opt.value = u.uid;
+      opt.dataset.label = u.label;
+      opt.textContent = `${u.label} (${u.username})`;
+      toSel.appendChild(opt);
+    });
+  }
+
+  runBtn.addEventListener('click', async () => {
+    const fromUid = fromSel.value;
+    const toUid = toSel.value;
+    const toLabel = toSel.selectedOptions[0]?.dataset.label || 'Lärare';
+    if (!fromUid || !toUid) return;
+    if (fromUid === toUid) {
+      showToast('Välj två olika konton!');
+      return;
+    }
+
+    const fromName = fromSel.selectedOptions[0]?.textContent || 'gamla kontot';
+    if (!confirm(`Flytta alla bilder från "${fromName}" till "${toLabel}"?`)) return;
+
+    runBtn.disabled = true;
+    runBtn.textContent = 'Flyttar...';
+    try {
+      const moved = await transferImagesBetweenUsers(fromUid, toUid, toLabel);
+      await refreshCloudProjects();
+      renderAdminModal();
+      showToast(`Flyttade ${moved} bilder till ${toLabel}!`);
+    } catch (err) {
+      showToast(err.message);
+      runBtn.disabled = false;
+      runBtn.textContent = 'Flytta bilder →';
+    }
+  });
+
+  els.adminModalBody.appendChild(card);
 }
 
 /* ---------- Lärarinloggning ---------- */
@@ -1677,8 +2304,8 @@ function openPublishModal() {
           ${isOwnerOfPublished ? 'Uppdatera publicerad bild' : 'Publicera & skapa länk'}
         </button>
         ${
-          isOwnerOfPublished
-            ? '<button type="button" id="btnUnpublishCloud" class="btn btn-ghost" style="color:#dc2626;">Avpublicera</button>'
+          isOwnerOfPublished && state.user?.isAdmin
+            ? '<button type="button" id="btnUnpublishCloud" class="btn btn-ghost" style="color:#dc2626;">Avpublicera (Admin)</button>'
             : ''
         }
       </div>
@@ -1721,7 +2348,10 @@ function openPublishModal() {
     btn.textContent = 'Publicerar till Stockholm...';
 
     try {
-      const { shareId, shareUrl, ownerUid, ownerLabel } = await publishProjectToCloud(state.project);
+      const { shareId, shareUrl, ownerUid, ownerLabel } = await publishProjectToCloud(
+        state.project,
+        state.user
+      );
       state.project.publishedId = shareId;
       state.project.ownerUid = ownerUid;
       state.project.ownerLabel = ownerLabel;
@@ -2251,6 +2881,22 @@ function bindEvents() {
     }
   });
 
+  // Växla mellan Logga in och Skapa konto på startsidan
+  const setAuthTab = (mode) => {
+    const isLogin = mode === 'login';
+    els.tabHomeLogin.classList.toggle('active', isLogin);
+    els.tabHomeLogin.setAttribute('aria-selected', String(isLogin));
+    els.tabHomeRegister.classList.toggle('active', !isLogin);
+    els.tabHomeRegister.setAttribute('aria-selected', String(!isLogin));
+    els.homeLoginPane.classList.toggle('hidden', !isLogin);
+    els.homeRegisterPane.classList.toggle('hidden', isLogin);
+    els.homeLoginError.classList.add('hidden');
+    els.homeRegError.classList.add('hidden');
+  };
+
+  els.tabHomeLogin.addEventListener('click', () => setAuthTab('login'));
+  els.tabHomeRegister.addEventListener('click', () => setAuthTab('register'));
+
   els.homeLoginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     els.homeLoginError.classList.add('hidden');
@@ -2263,8 +2909,13 @@ function bindEvents() {
       state.libraryTab = 'mine';
       els.homeLoginPass.value = '';
       updateAuthUi();
-      showToast(`Välkommen, ${user.label}!`);
-      await refreshCloudProjects();
+      if (user.isAdmin) {
+        await refreshAdminUsers();
+      }
+      if (isApprovedUser()) {
+        showToast(`Välkommen, ${user.label}!`);
+        await refreshCloudProjects();
+      }
       await renderHomeView();
     } catch (err) {
       els.homeLoginError.textContent = err.message;
@@ -2273,6 +2924,88 @@ function bindEvents() {
       els.btnHomeLoginSubmit.disabled = false;
       els.btnHomeLoginSubmit.textContent = 'Logga in';
     }
+  });
+
+  els.homeRegisterForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.homeRegError.classList.add('hidden');
+
+    if (els.homeRegPass.value !== els.homeRegPass2.value) {
+      els.homeRegError.textContent = 'Lösenorden matchar inte – kontrollera stavningen.';
+      els.homeRegError.classList.remove('hidden');
+      return;
+    }
+
+    els.btnHomeRegSubmit.disabled = true;
+    els.btnHomeRegSubmit.textContent = 'Skapar konto...';
+
+    try {
+      const user = await registerTeacher(els.homeRegUser.value, els.homeRegPass.value);
+      state.user = user;
+      els.homeRegPass.value = '';
+      els.homeRegPass2.value = '';
+      updateAuthUi();
+      await renderHomeView();
+      showToast('Kontot är skapat! Meddela Viktor så godkänner han dig.');
+    } catch (err) {
+      els.homeRegError.textContent = err.message;
+      els.homeRegError.classList.remove('hidden');
+    } finally {
+      els.btnHomeRegSubmit.disabled = false;
+      els.btnHomeRegSubmit.textContent = 'Skapa konto & ansök';
+    }
+  });
+
+  // Väntar-på-godkännande-knappar
+  els.btnCopyNotifyMsg.addEventListener('click', async () => {
+    const msg = els.btnCopyNotifyMsg.dataset.msg || '';
+    if (!msg) return;
+    await navigator.clipboard.writeText(msg);
+    showToast('Meddelandet kopierades – klistra in i chatt eller mejl till Viktor!');
+  });
+
+  els.btnCheckApproval.addEventListener('click', async () => {
+    els.btnCheckApproval.disabled = true;
+    try {
+      const fresh = await refreshCurrentUserProfile();
+      if (fresh) {
+        state.user = fresh;
+        updateAuthUi();
+        if (isApprovedUser()) {
+          await refreshCloudProjects();
+          showToast(`Välkommen in, ${fresh.label}! Ditt konto är godkänt.`);
+        } else {
+          showToast('Väntar fortfarande på godkännande av Viktor.');
+        }
+        await renderHomeView();
+      }
+    } finally {
+      els.btnCheckApproval.disabled = false;
+    }
+  });
+
+  els.btnPendingLogout.addEventListener('click', async () => {
+    await signOutTeacher();
+    showToast('Du har loggat ut.');
+  });
+
+  // Admin-panel
+  els.btnAdmin.addEventListener('click', () => openAdminModal('users'));
+  els.btnCloseAdmin.addEventListener('click', () => els.adminModalBackdrop.classList.add('hidden'));
+  els.adminModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.adminModalBackdrop) els.adminModalBackdrop.classList.add('hidden');
+  });
+  els.adminTabUsers.addEventListener('click', () => {
+    state.adminTab = 'users';
+    renderAdminModal();
+  });
+  els.adminTabImages.addEventListener('click', () => {
+    state.adminTab = 'images';
+    renderAdminModal();
+  });
+  els.adminTabTransfer.addEventListener('click', () => {
+    state.adminTab = 'transfer';
+    renderAdminModal();
   });
 
   const openFreshProject = async () => {

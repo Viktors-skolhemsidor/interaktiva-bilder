@@ -1,9 +1,10 @@
 /**
  * Molnintegration mot Firebase (Authentication + Cloud Firestore i europe-north2 / Stockholm).
  *
- * - Elever och kollegor kan alltid läsa/visa publicerade bilder helt utan inloggning.
- * - Lärare loggar in anonymt med t.ex. "lärare1" (omvandlas i bakgrunden till larare1@skola.local).
- * - Säkerhetsreglerna i Firestore garanterar att bara skaparen kan ändra/radera sina egna bilder.
+ * - Elever/nyanställda med exakt länk (?id=...) kan alltid visa just den bilden utan inloggning.
+ * - Kollegor kan logga in eller ansöka om konto ("Skapa konto") med anonymt smeknamn/förnamn.
+ * - Admin (Viktor) godkänner/spärrar konton, raderar publicerade bilder (klantskydd) och kan flytta bilder mellan konton.
+ * - Favoritstjärnor sparas per lärarprofil i Firestore så de synkas mellan alla enheter.
  */
 
 const FIREBASE_CONFIG = {
@@ -15,7 +16,11 @@ const FIREBASE_CONFIG = {
   appId: '1:238866445060:web:ad06a923b1c42da331d651'
 };
 
-const COLLECTION_NAME = 'interactive_images';
+export const ADMIN_UID = 'oWJBOqlVaNPnYVAElnWC8NT1yq23';
+export const ADMIN_NOTIFY_EMAIL = 'vija1003@utb.helsingborg.se';
+
+const IMAGES_COLLECTION = 'interactive_images';
+const USERS_COLLECTION = 'users';
 const EMAIL_DOMAIN = 'skola.local';
 
 let clientsPromise = null;
@@ -24,8 +29,12 @@ export function isCloudConfigured() {
   return Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);
 }
 
+export function isAdminUid(uid) {
+  return Boolean(uid && uid === ADMIN_UID);
+}
+
 /**
- * Omvandlar t.ex. "lärare1" eller "Lärare 1" till "larare1@skola.local".
+ * Omvandlar t.ex. "lärare1", "Anna" eller "Viktor" till "larare1@skola.local" / "anna@skola.local".
  */
 export function normalizeTeacherEmail(input = '') {
   const cleaned = String(input)
@@ -40,11 +49,18 @@ export function normalizeTeacherEmail(input = '') {
   return `${cleaned}@${EMAIL_DOMAIN}`;
 }
 
+export function extractUsername(email = '') {
+  return String(email).split('@')[0] || 'larare';
+}
+
 /**
- * Gör "larare1@skola.local" snyggt i gränssnittet → "Lärare 1".
+ * Gör "larare1@skola.local" → "Lärare 1" och "viktor@skola.local" → "Viktor".
  */
-export function formatTeacherLabel(email = '') {
-  const local = String(email).split('@')[0] || 'Lärare';
+export function formatTeacherLabel(email = '', preferredLabel = '') {
+  if (preferredLabel && String(preferredLabel).trim()) {
+    return String(preferredLabel).trim();
+  }
+  const local = extractUsername(email);
   const match = local.match(/^larare(\d+)$/i);
   if (match) return `Lärare ${match[1]}`;
   return local.charAt(0).toUpperCase() + local.slice(1);
@@ -70,27 +86,101 @@ async function getFirebaseClients() {
   return clientsPromise;
 }
 
-/* ---------- Autentisering (anonyma lärarkonton) ---------- */
+/* ---------- Användarprofil (status: approved / pending / disabled + favoriter) ---------- */
+
+export async function ensureAndLoadUserProfile(firebaseUser, preferredLabel = '') {
+  const { db, firestore } = await getFirebaseClients();
+  const uid = firebaseUser.uid;
+  const email = firebaseUser.email || '';
+  const admin = isAdminUid(uid);
+  const ref = firestore.doc(db, USERS_COLLECTION, uid);
+
+  let data = null;
+  try {
+    const snap = await firestore.getDoc(ref);
+    if (snap.exists()) {
+      data = snap.data();
+    }
+  } catch (err) {
+    console.warn('Kunde inte läsa användarprofil:', err);
+  }
+
+  const now = new Date().toISOString();
+
+  if (!data) {
+    const newProfile = {
+      uid,
+      username: extractUsername(email),
+      label: formatTeacherLabel(email, preferredLabel),
+      status: admin ? 'approved' : 'pending',
+      favorites: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    try {
+      await firestore.setDoc(ref, newProfile);
+    } catch (err) {
+      console.warn('Kunde inte skapa användarprofil i Firestore:', err);
+    }
+    data = newProfile;
+  } else if (admin && data.status !== 'approved') {
+    // Säkerställ att Admin alltid har status approved i sin profil
+    data.status = 'approved';
+    try {
+      await firestore.updateDoc(ref, { status: 'approved', updatedAt: now });
+    } catch {
+      // ignorera
+    }
+  }
+
+  return {
+    uid,
+    email,
+    username: data.username || extractUsername(email),
+    label: formatTeacherLabel(email, data.label || preferredLabel),
+    status: admin ? 'approved' : data.status || 'pending',
+    isAdmin: admin,
+    favorites: Array.isArray(data.favorites) ? data.favorites : []
+  };
+}
+
+export async function refreshCurrentUserProfile() {
+  const { auth } = await getFirebaseClients();
+  if (!auth.currentUser) return null;
+  return ensureAndLoadUserProfile(auth.currentUser);
+}
+
+/* ---------- Autentisering (Logga in, Skapa konto, Logga ut) ---------- */
 
 export async function subscribeAuthState(callback) {
   const { auth, authMod } = await getFirebaseClients();
-  return authMod.onAuthStateChanged(auth, (user) => {
-    if (!user) {
+  return authMod.onAuthStateChanged(auth, async (fbUser) => {
+    if (!fbUser) {
       callback(null);
       return;
     }
-    callback({
-      uid: user.uid,
-      email: user.email || '',
-      label: formatTeacherLabel(user.email || '')
-    });
+    try {
+      const profile = await ensureAndLoadUserProfile(fbUser);
+      callback(profile);
+    } catch (err) {
+      console.error('Fel vid hämtning av profil:', err);
+      callback({
+        uid: fbUser.uid,
+        email: fbUser.email || '',
+        username: extractUsername(fbUser.email || ''),
+        label: formatTeacherLabel(fbUser.email || ''),
+        status: isAdminUid(fbUser.uid) ? 'approved' : 'pending',
+        isAdmin: isAdminUid(fbUser.uid),
+        favorites: []
+      });
+    }
   });
 }
 
 export async function signInTeacher(username, password) {
   const email = normalizeTeacherEmail(username);
   if (!email) {
-    throw new Error('Skriv in ditt lärarnamn, t.ex. lärare1.');
+    throw new Error('Skriv in ditt användarnamn, t.ex. viktor eller anna.');
   }
   if (!password) {
     throw new Error('Skriv in lösenordet.');
@@ -99,11 +189,7 @@ export async function signInTeacher(username, password) {
   const { auth, authMod } = await getFirebaseClients();
   try {
     const cred = await authMod.signInWithEmailAndPassword(auth, email, password);
-    return {
-      uid: cred.user.uid,
-      email: cred.user.email || email,
-      label: formatTeacherLabel(cred.user.email || email)
-    };
+    return await ensureAndLoadUserProfile(cred.user);
   } catch (err) {
     const code = err?.code || '';
     if (
@@ -111,7 +197,10 @@ export async function signInTeacher(username, password) {
       code === 'auth/wrong-password' ||
       code === 'auth/user-not-found'
     ) {
-      throw new Error('Fel användarnamn eller lösenord. Prova t.ex. lärare1.');
+      throw new Error('Fel användarnamn eller lösenord.');
+    }
+    if (code === 'auth/user-disabled') {
+      throw new Error('Det här kontot är inaktiverat. Kontakta Viktor.');
     }
     if (code === 'auth/too-many-requests') {
       throw new Error('För många försök just nu. Vänta en liten stund och prova igen.');
@@ -123,9 +212,128 @@ export async function signInTeacher(username, password) {
   }
 }
 
+export async function registerTeacher(usernameInput, password) {
+  const displayClean = String(usernameInput || '').trim();
+  const email = normalizeTeacherEmail(displayClean);
+  const localPart = extractUsername(email);
+
+  if (!localPart || localPart.length < 2) {
+    throw new Error('Användarnamnet måste vara minst 2 tecken (t.ex. anna eller kalle).');
+  }
+  if (!/^[a-z0-9._-]+$/.test(localPart)) {
+    throw new Error('Använd bara bokstäver (a–ö), siffror, punkt eller bindestreck i användarnamnet.');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('Lösenordet måste vara minst 6 tecken långt.');
+  }
+
+  const { auth, authMod } = await getFirebaseClients();
+  try {
+    const cred = await authMod.createUserWithEmailAndPassword(auth, email, password);
+    const niceLabel = displayClean.charAt(0).toUpperCase() + displayClean.slice(1);
+    return await ensureAndLoadUserProfile(cred.user, niceLabel);
+  } catch (err) {
+    const code = err?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      throw new Error(
+        `Användarnamnet "${displayClean}" är redan upptaget. Prova t.ex. "${displayClean}2" eller logga in om det är ditt konto!`
+      );
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('Lösenordet är för svagt (välj minst 6 tecken).');
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('Kunde inte nå Firebase. Kontrollera internetanslutningen.');
+    }
+    throw new Error(`Kunde inte skapa kontot (${code || err.message}).`);
+  }
+}
+
 export async function signOutTeacher() {
   const { auth, authMod } = await getFirebaseClients();
   await authMod.signOut(auth);
+}
+
+/* ---------- Favoriter (Låna kollegors bilder till Mitt material) ---------- */
+
+export async function saveUserFavorites(favoritesList) {
+  const { db, firestore, auth } = await getFirebaseClients();
+  const user = auth.currentUser;
+  if (!user) throw new Error('Inte inloggad.');
+  const clean = Array.from(new Set(favoritesList.map((id) => String(id)).filter(Boolean)));
+  const ref = firestore.doc(db, USERS_COLLECTION, user.uid);
+  await firestore.updateDoc(ref, {
+    favorites: clean,
+    updatedAt: new Date().toISOString()
+  });
+  return clean;
+}
+
+/* ---------- Admin-funktioner (endast Admin) ---------- */
+
+export async function fetchAllUsersForAdmin() {
+  const { db, firestore } = await getFirebaseClients();
+  const colRef = firestore.collection(db, USERS_COLLECTION);
+  const snap = await firestore.getDocs(colRef);
+  const users = [];
+  snap.forEach((docSnap) => {
+    const d = docSnap.data();
+    users.push({
+      uid: docSnap.id,
+      username: d.username || docSnap.id,
+      label: d.label || d.username || 'Lärare',
+      status: isAdminUid(docSnap.id) ? 'approved' : d.status || 'pending',
+      isAdmin: isAdminUid(docSnap.id),
+      favorites: Array.isArray(d.favorites) ? d.favorites : [],
+      createdAt: d.createdAt || '',
+      updatedAt: d.updatedAt || ''
+    });
+  });
+  // Väntande först, sedan namn A–Ö
+  users.sort((a, b) => {
+    const rank = (s) => (s === 'pending' ? 0 : s === 'approved' ? 1 : 2);
+    const diff = rank(a.status) - rank(b.status);
+    if (diff !== 0) return diff;
+    return a.label.localeCompare(b.label, 'sv');
+  });
+  return users;
+}
+
+export async function setUserApprovalStatus(targetUid, nextStatus) {
+  const { db, firestore } = await getFirebaseClients();
+  if (isAdminUid(targetUid)) {
+    throw new Error('Admin-kontot kan inte ändras.');
+  }
+  const ref = firestore.doc(db, USERS_COLLECTION, targetUid);
+  await firestore.updateDoc(ref, {
+    status: nextStatus,
+    updatedAt: new Date().toISOString()
+  });
+}
+
+/**
+ * Flyttar alla publicerade bilder från ett gammalt konto (t.ex. vid glömt lösenord) till ett nytt konto.
+ */
+export async function transferImagesBetweenUsers(fromUid, toUid, toLabel) {
+  const { db, firestore } = await getFirebaseClients();
+  const colRef = firestore.collection(db, IMAGES_COLLECTION);
+  const q = firestore.query(colRef, firestore.where('ownerUid', '==', fromUid));
+  const snap = await firestore.getDocs(q);
+
+  let moved = 0;
+  const updates = [];
+  snap.forEach((docSnap) => {
+    moved++;
+    updates.push(
+      firestore.updateDoc(docSnap.ref, {
+        ownerUid: toUid,
+        ownerLabel: toLabel,
+        updatedAt: new Date().toISOString()
+      })
+    );
+  });
+  await Promise.all(updates);
+  return moved;
 }
 
 /* ---------- Cloud Firestore (publicera & bibliotek) ---------- */
@@ -144,18 +352,16 @@ function generateShareSlug() {
   return slug;
 }
 
-export async function publishProjectToCloud(project) {
+export async function publishProjectToCloud(project, currentProfile) {
   const { db, firestore, auth } = await getFirebaseClients();
   const user = auth.currentUser;
   if (!user) {
     throw new Error('Logga in med ditt lärarkonto först för att publicera.');
   }
 
-  // Återanvänd samma länk om läraren redan äger den här publicerade bilden;
-  // annars skapa en ny unik länk (t.ex. vid kopia av kollegas bild).
   const isOwnerOfExisting = Boolean(project.publishedId && project.ownerUid === user.uid);
   const shareId = isOwnerOfExisting ? project.publishedId : generateShareSlug();
-  const ownerLabel = formatTeacherLabel(user.email || '');
+  const ownerLabel = currentProfile?.label || formatTeacherLabel(user.email || '');
 
   const cleanTags = Array.isArray(project.tags)
     ? project.tags.map((t) => String(t).trim()).filter(Boolean)
@@ -184,7 +390,7 @@ export async function publishProjectToCloud(project) {
     );
   }
 
-  const ref = firestore.doc(db, COLLECTION_NAME, shareId);
+  const ref = firestore.doc(db, IMAGES_COLLECTION, shareId);
   await firestore.setDoc(ref, payload);
 
   const shareUrl = buildShareUrl(shareId);
@@ -198,7 +404,7 @@ export async function publishProjectToCloud(project) {
 
 export async function fetchPublishedProject(shareId) {
   const { db, firestore } = await getFirebaseClients();
-  const ref = firestore.doc(db, COLLECTION_NAME, shareId);
+  const ref = firestore.doc(db, IMAGES_COLLECTION, shareId);
   const snap = await firestore.getDoc(ref);
   if (!snap.exists()) {
     return null;
@@ -212,7 +418,7 @@ export async function fetchPublishedProject(shareId) {
 
 export async function fetchAllPublishedProjects() {
   const { db, firestore } = await getFirebaseClients();
-  const colRef = firestore.collection(db, COLLECTION_NAME);
+  const colRef = firestore.collection(db, IMAGES_COLLECTION);
   const snap = await firestore.getDocs(colRef);
   const items = [];
   snap.forEach((docSnap) => {
@@ -228,10 +434,10 @@ export async function fetchAllPublishedProjects() {
 
 export async function deletePublishedProject(shareId) {
   const { db, firestore, auth } = await getFirebaseClients();
-  if (!auth.currentUser) {
-    throw new Error('Du måste vara inloggad för att ta bort en publicerad bild.');
+  if (!auth.currentUser || !isAdminUid(auth.currentUser.uid)) {
+    throw new Error('Bara Admin kan radera publicerade bilder från molnet.');
   }
-  const ref = firestore.doc(db, COLLECTION_NAME, shareId);
+  const ref = firestore.doc(db, IMAGES_COLLECTION, shareId);
   await firestore.deleteDoc(ref);
 }
 
@@ -241,4 +447,28 @@ export function buildShareUrl(shareId) {
   url.hash = '';
   url.searchParams.set('id', shareId);
   return url.toString();
+}
+
+export function buildAdminNotifyLinks(usernameLabel) {
+  const appUrl = new URL(window.location.href);
+  appUrl.search = '';
+  appUrl.hash = '';
+  const subject = `Godkänn konto i Interaktiva bilder: ${usernameLabel}`;
+  const body =
+    `Hej Viktor!\n\n` +
+    `Jag har skapat kontot "${usernameLabel}" i Interaktiva bilder och vill gärna bli godkänd.\n\n` +
+    `Öppna appen för att godkänna i Admin-panelen:\n${appUrl.toString()}\n`;
+
+  const gmailUrl =
+    `https://mail.google.com/mail/?view=cm&fs=1` +
+    `&to=${encodeURIComponent(ADMIN_NOTIFY_EMAIL)}` +
+    `&su=${encodeURIComponent(subject)}` +
+    `&body=${encodeURIComponent(body)}`;
+
+  const mailtoUrl =
+    `mailto:${ADMIN_NOTIFY_EMAIL}` +
+    `?subject=${encodeURIComponent(subject)}` +
+    `&body=${encodeURIComponent(body)}`;
+
+  return { subject, body, gmailUrl, mailtoUrl };
 }
