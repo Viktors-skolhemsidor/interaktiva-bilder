@@ -352,17 +352,8 @@ function generateShareSlug() {
   return slug;
 }
 
-export async function publishProjectToCloud(project, currentProfile) {
-  const { db, firestore, auth } = await getFirebaseClients();
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Logga in med ditt lärarkonto först för att publicera.');
-  }
-
-  const isOwnerOfExisting = Boolean(project.publishedId && project.ownerUid === user.uid);
-  const shareId = isOwnerOfExisting ? project.publishedId : generateShareSlug();
+function buildImagePayload(project, user, currentProfile, { isDraft }) {
   const ownerLabel = currentProfile?.label || formatTeacherLabel(user.email || '');
-
   const cleanTags = Array.isArray(project.tags)
     ? project.tags.map((t) => String(t).trim()).filter(Boolean)
     : project.subject
@@ -376,7 +367,8 @@ export async function publishProjectToCloud(project, currentProfile) {
     description: project.description || '',
     backgroundImage: project.backgroundImage || '',
     showLabels: Boolean(project.showLabels),
-    sharedWithColleagues: project.sharedWithColleagues !== false,
+    isDraft: Boolean(isDraft),
+    sharedWithColleagues: isDraft ? false : project.sharedWithColleagues !== false,
     hotspots: project.hotspots || [],
     ownerUid: user.uid,
     ownerLabel,
@@ -390,6 +382,53 @@ export async function publishProjectToCloud(project, currentProfile) {
     );
   }
 
+  return { payload, ownerLabel };
+}
+
+/**
+ * Sparar bilden som ett privat utkast i molnet under lärarens eget "Mitt material".
+ * Om bilden redan är publicerad uppdateras den befintliga publicerade versionen utan att avpublicera den.
+ */
+export async function saveProjectToCloudDraft(project, currentProfile) {
+  const { db, firestore, auth } = await getFirebaseClients();
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Logga in med ditt lärarkonto först för att spara i biblioteket.');
+  }
+
+  const isOwnerOfExisting = Boolean(project.publishedId && project.ownerUid === user.uid);
+  const alreadyPublished = Boolean(isOwnerOfExisting && project.isDraft === false);
+  const docId = isOwnerOfExisting ? project.publishedId : generateShareSlug();
+
+  const { payload, ownerLabel } = buildImagePayload(project, user, currentProfile, {
+    isDraft: !alreadyPublished
+  });
+
+  const ref = firestore.doc(db, IMAGES_COLLECTION, docId);
+  await firestore.setDoc(ref, payload);
+
+  return {
+    shareId: docId,
+    isDraft: !alreadyPublished,
+    ownerUid: user.uid,
+    ownerLabel
+  };
+}
+
+export async function publishProjectToCloud(project, currentProfile) {
+  const { db, firestore, auth } = await getFirebaseClients();
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Logga in med ditt lärarkonto först för att publicera.');
+  }
+
+  const isOwnerOfExisting = Boolean(project.publishedId && project.ownerUid === user.uid);
+  const shareId = isOwnerOfExisting ? project.publishedId : generateShareSlug();
+
+  const { payload, ownerLabel } = buildImagePayload(project, user, currentProfile, {
+    isDraft: false
+  });
+
   const ref = firestore.doc(db, IMAGES_COLLECTION, shareId);
   await firestore.setDoc(ref, payload);
 
@@ -397,6 +436,7 @@ export async function publishProjectToCloud(project, currentProfile) {
   return {
     shareId,
     shareUrl,
+    isDraft: false,
     ownerUid: user.uid,
     ownerLabel
   };
@@ -432,9 +472,12 @@ export async function fetchAllPublishedProjects() {
   return items;
 }
 
-export async function deletePublishedProject(shareId) {
+export async function deletePublishedProject(shareId, { isDraft = false } = {}) {
   const { db, firestore, auth } = await getFirebaseClients();
-  if (!auth.currentUser || !isAdminUid(auth.currentUser.uid)) {
+  if (!auth.currentUser) {
+    throw new Error('Du måste vara inloggad.');
+  }
+  if (!isDraft && !isAdminUid(auth.currentUser.uid)) {
     throw new Error('Bara Admin kan radera publicerade bilder från molnet.');
   }
   const ref = firestore.doc(db, IMAGES_COLLECTION, shareId);

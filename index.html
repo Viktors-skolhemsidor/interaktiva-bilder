@@ -71,9 +71,9 @@
         </button>
 
         <div class="dropdown-wrap">
-          <button type="button" id="btnExportMenu" class="btn btn-secondary" aria-haspopup="true" aria-expanded="false">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            <span>Spara / Dela</span>
+          <button type="button" id="btnExportMenu" class="btn btn-ghost btn-sm" aria-haspopup="true" aria-expanded="false" title="Ladda ner lokal fil eller öppna säkerhetskopia">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Exportera</span>
           </button>
           <div id="exportDropdown" class="dropdown-menu hidden" role="menu">
             <button type="button" id="btnDownloadHtml" class="dropdown-item" role="menuitem">
@@ -90,6 +90,11 @@
             </button>
           </div>
         </div>
+
+        <button type="button" id="btnSaveLibrary" class="btn btn-success" title="Spara bilden i ditt eget bibliotek (Mitt material) utan att dela den ännu">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          <span>Spara</span>
+        </button>
 
         <button type="button" id="btnPublish" class="btn btn-primary" title="Publicera till webben och få en delbar länk">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
@@ -623,6 +628,17 @@
         <button type="button" id="btnCloseAuth" class="icon-btn" aria-label="Stäng">✕</button>
       </div>
       <div class="dialog-body" id="authModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Spara-bekräftelse (trygg ruta för kollegor som förbereder i lugn och ro) -->
+  <div id="saveModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
+    <div class="dialog-modal" style="max-width: 470px;">
+      <div class="dialog-header">
+        <h2 id="saveModalTitle">Bilden är sparad ✓</h2>
+        <button type="button" id="btnCloseSaveModal" class="icon-btn" aria-label="Stäng">✕</button>
+      </div>
+      <div class="dialog-body" id="saveModalBody"></div>
     </div>
   </div>
 

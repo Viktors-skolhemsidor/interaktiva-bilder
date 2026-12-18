@@ -28,6 +28,7 @@ import {
   publishProjectToCloud,
   refreshCurrentUserProfile,
   registerTeacher,
+  saveProjectToCloudDraft,
   saveUserFavorites,
   setUserApprovalStatus,
   signInTeacher,
@@ -160,6 +161,7 @@ const els = {
   btnDownloadHtml: $('btnDownloadHtml'),
   btnDownloadJson: $('btnDownloadJson'),
   btnImportJson: $('btnImportJson'),
+  btnSaveLibrary: $('btnSaveLibrary'),
   btnPublish: $('btnPublish'),
 
   stageToolbar: $('stageToolbar'),
@@ -268,6 +270,10 @@ const els = {
   authModalBackdrop: $('authModalBackdrop'),
   btnCloseAuth: $('btnCloseAuth'),
   authModalBody: $('authModalBody'),
+
+  saveModalBackdrop: $('saveModalBackdrop'),
+  btnCloseSaveModal: $('btnCloseSaveModal'),
+  saveModalBody: $('saveModalBody'),
 
   publishModalBackdrop: $('publishModalBackdrop'),
   btnClosePublish: $('btnClosePublish'),
@@ -1346,10 +1352,11 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
       .filter((p) => p.ownerUid === state.user.uid && !localPubIds.has(p.publishedId))
       .forEach((cloudProj) => merged.push({ ...cloudProj, _cloudOnly: true }));
 
-    // Lånade favoriter (★) från kollegor
+    // Lånade favoriter (★) från kollegor (endast färdigpublicerade bilder)
     state.cloudProjects
       .filter(
         (p) =>
+          p.isDraft !== true &&
           p.ownerUid !== state.user.uid &&
           p.sharedWithColleagues !== false &&
           favIds.has(p.publishedId)
@@ -1539,13 +1546,18 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
     metaDiv.className = 'project-card-meta';
     metaDiv.textContent = `${(proj.hotspots || []).length} punkter`;
 
+    const isPublishedLive = Boolean(proj.publishedId && proj.isDraft !== true);
+    const isCloudDraft = Boolean(proj.publishedId && proj.isDraft === true);
+
     const badges = document.createElement('div');
     badges.className = 'project-card-badges';
     const statusBadge = document.createElement('span');
-    statusBadge.className = proj.publishedId ? 'card-badge published' : 'card-badge';
-    if (proj.publishedId) {
+    statusBadge.className = isPublishedLive ? 'card-badge published' : 'card-badge';
+    if (isPublishedLive) {
       statusBadge.textContent =
         proj.sharedWithColleagues === false ? '🔒 Endast via länk' : '🌐 Publicerad';
+    } else if (isCloudDraft) {
+      statusBadge.textContent = '📝 Sparat utkast';
     } else {
       statusBadge.textContent = 'Lokalt utkast';
     }
@@ -1562,25 +1574,25 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
     info.addEventListener('click', openProject);
     body.appendChild(info);
 
-    // KLANTSKYDD: Opublicerade lokala utkast får lärare rensa själva;
-    // publicerade bilder i biblioteket/molnet får BARA Admin radera!
-    const canDelete = !proj.publishedId || Boolean(state.user?.isAdmin);
+    // KLANTSKYDD: Opublicerade utkast (lokala eller molnsparade) får lärare rensa själva;
+    // färdigpublicerade bilder i biblioteket/molnet får BARA Admin radera!
+    const canDelete = !isPublishedLive || Boolean(state.user?.isAdmin);
     if (canDelete) {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'icon-btn danger';
-      delBtn.title = proj.publishedId ? 'Radera publicerad bild (Admin)' : 'Ta bort lokalt utkast';
+      delBtn.title = isPublishedLive ? 'Radera publicerad bild (Admin)' : 'Ta bort opublicerat utkast';
       delBtn.textContent = '🗑';
       delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const msg = proj.publishedId
+        const msg = isPublishedLive
           ? `Admin: Vill du radera den publicerade bilden "${proj.title || 'bilden'}" permanent från molnet?`
-          : `Vill du ta bort det lokala utkastet "${proj.title || 'projektet'}"?`;
+          : `Vill du ta bort utkastet "${proj.title || 'projektet'}"?`;
         if (!confirm(msg)) return;
 
-        if (proj.publishedId && state.user?.isAdmin) {
+        if (proj.publishedId && (isCloudDraft || state.user?.isAdmin)) {
           try {
-            await deletePublishedProject(proj.publishedId);
+            await deletePublishedProject(proj.publishedId, { isDraft: isCloudDraft });
             state.cloudProjects = state.cloudProjects.filter((c) => c.publishedId !== proj.publishedId);
           } catch (err) {
             showToast(err.message);
@@ -1598,7 +1610,7 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
         await refreshKnownTagSuggestions();
         if (!els.projectsModalBackdrop.classList.contains('hidden')) await renderLibrary();
         if (state.view === 'home') await renderHomeView();
-        showToast(proj.publishedId ? 'Publicerad bild raderad.' : 'Utkastet togs bort.');
+        showToast(isPublishedLive ? 'Publicerad bild raderad.' : 'Utkastet togs bort.');
       });
       body.appendChild(delBtn);
     }
@@ -1613,7 +1625,7 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
     btnOpen.addEventListener('click', openProject);
     actions.appendChild(btnOpen);
 
-    if (proj.publishedId) {
+    if (isPublishedLive) {
       const btnCopyLink = document.createElement('button');
       btnCopyLink.type = 'button';
       btnCopyLink.className = 'btn btn-ghost btn-xs';
@@ -1631,8 +1643,9 @@ async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
 }
 
 function renderColleaguesMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
-  // Visa enbart kollegors bilder som markerats för kollegadelning
+  // Visa enbart kollegors färdigpublicerade bilder (aldrig utkast!) som markerats för kollegadelning
   const colleagueProjects = state.cloudProjects.filter((p) => {
+    if (p.isDraft === true) return false;
     if (p.sharedWithColleagues === false) return false;
     if (state.user && p.ownerUid === state.user.uid) return false;
     return true;
@@ -1989,7 +2002,12 @@ function renderAdminImagesTab() {
 
     const kb = estimateProjectSizeKB(proj);
     const tags = getProjectTags(proj).join(', ');
-    const vis = proj.sharedWithColleagues === false ? '🔒 Endast länk' : '🌐 Kollegabibliotek';
+    const vis =
+      proj.isDraft === true
+        ? '📝 Privat utkast'
+        : proj.sharedWithColleagues === false
+          ? '🔒 Endast länk'
+          : '🌐 Kollegabibliotek';
 
     const textBox = document.createElement('div');
     textBox.innerHTML = `
@@ -2233,6 +2251,83 @@ function openAuthModal(afterAction = null) {
   setTimeout(() => userInput.focus(), 40);
 }
 
+/* ---------- Spara till Mitt material (trygg Spara-knapp) ---------- */
+
+async function handleSaveToLibrary() {
+  if (!state.project) return;
+
+  const btn = els.btnSaveLibrary;
+  const origHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = 'Sparar...';
+
+  try {
+    await saveProjectLocal(state.project);
+
+    let savedInCloud = false;
+    let isDraft = true;
+
+    if (isCloudConfigured() && isApprovedUser()) {
+      const res = await saveProjectToCloudDraft(state.project, state.user);
+      state.project.publishedId = res.shareId;
+      state.project.isDraft = res.isDraft;
+      state.project.ownerUid = res.ownerUid;
+      state.project.ownerLabel = res.ownerLabel;
+      await saveProjectLocal(state.project);
+      savedInCloud = true;
+      isDraft = res.isDraft;
+    }
+
+    els.saveIndicator.textContent = savedInCloud ? 'Sparat i biblioteket ✓' : 'Sparat lokalt ✓';
+
+    if (savedInCloud && !isDraft) {
+      els.saveModalBody.innerHTML = `
+        <div class="publish-card" style="margin-bottom:0;">
+          <h3>Ändringarna är sparade! ✓</h3>
+          <p>
+            Den här bilden är redan publicerad, så dina nya ändringar syns nu direkt på länken du redan har delat.
+          </p>
+          <div class="publish-actions-row">
+            <button type="button" id="btnSaveModalOk" class="btn btn-primary">Fortsätt redigera</button>
+            <button type="button" id="btnSaveModalOpenPub" class="btn btn-secondary">Visa delningslänk</button>
+          </div>
+        </div>
+      `;
+    } else {
+      els.saveModalBody.innerHTML = `
+        <div class="publish-card" style="margin-bottom:0;">
+          <h3>Sparad i ditt bibliotek (Mitt material)! ✓</h3>
+          <p>
+            Din bild är nu sparad som ett <strong>privat utkast</strong> – ingen elev eller kollega ser den ännu, och du kan lugnt fortsätta arbeta senare (även från en annan dator).
+          </p>
+          <p>
+            När du känner dig färdig klickar du på den blå <strong>Publicera</strong>-knappen för att göra bilden synlig och få en delbar länk!
+          </p>
+          <div class="publish-actions-row">
+            <button type="button" id="btnSaveModalOk" class="btn btn-primary">Fortsätt redigera</button>
+            <button type="button" id="btnSaveModalOpenPub" class="btn btn-secondary">Publicera nu →</button>
+          </div>
+        </div>
+      `;
+    }
+
+    els.saveModalBody.querySelector('#btnSaveModalOk').addEventListener('click', () => {
+      els.saveModalBackdrop.classList.add('hidden');
+    });
+    els.saveModalBody.querySelector('#btnSaveModalOpenPub').addEventListener('click', () => {
+      els.saveModalBackdrop.classList.add('hidden');
+      openPublishModal();
+    });
+
+    els.saveModalBackdrop.classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message || 'Kunde inte spara just nu.');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = origHtml;
+  }
+}
+
 /* ---------- Publish Dialog (Firebase Auth + Firestore) ---------- */
 
 function openPublishModal() {
@@ -2272,7 +2367,9 @@ function openPublishModal() {
   }
 
   const isOwnerOfPublished = Boolean(
-    state.project.publishedId && state.project.ownerUid === state.user.uid
+    state.project.publishedId &&
+      state.project.ownerUid === state.user.uid &&
+      state.project.isDraft !== true
   );
   const existingUrl = isOwnerOfPublished ? buildShareUrl(state.project.publishedId) : '';
   const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
@@ -2353,6 +2450,7 @@ function openPublishModal() {
         state.user
       );
       state.project.publishedId = shareId;
+      state.project.isDraft = false;
       state.project.ownerUid = ownerUid;
       state.project.ownerLabel = ownerLabel;
       await saveProjectLocal(state.project);
@@ -3067,6 +3165,13 @@ function bindEvents() {
     loadProjectIntoState(demo);
     els.projectsModalBackdrop.classList.add('hidden');
     showToast('Biologiexemplet skapat!');
+  });
+
+  // Spara-knapp & bekräftelse-modal
+  els.btnSaveLibrary.addEventListener('click', handleSaveToLibrary);
+  els.btnCloseSaveModal.addEventListener('click', () => els.saveModalBackdrop.classList.add('hidden'));
+  els.saveModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === els.saveModalBackdrop) els.saveModalBackdrop.classList.add('hidden');
   });
 
   // Publicera-modal
