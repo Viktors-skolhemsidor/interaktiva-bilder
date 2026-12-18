@@ -403,6 +403,7 @@ function buildImagePayload(project, user, currentProfile, { isDraft }) {
     description: project.description || '',
     backgroundImage: project.backgroundImage || '',
     showLabels: Boolean(project.showLabels),
+    showNavList: project.showNavList !== false,
     isDraft: Boolean(isDraft),
     sharedWithColleagues: isDraft ? false : project.sharedWithColleagues !== false,
     hotspots: project.hotspots || [],

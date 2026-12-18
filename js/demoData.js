@@ -104,6 +104,7 @@ export function createDemoProject() {
     description: 'Klicka på punkterna i bilden för att upptäcka hur människans öga fungerar.',
     backgroundImage: svgDataUrl,
     showLabels: false,
+    showNavList: true,
     createdAt: now,
     updatedAt: now,
     hotspots: [

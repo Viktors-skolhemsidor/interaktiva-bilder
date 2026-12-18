@@ -52,6 +52,89 @@ const PRESET_COLORS = [
 
 const PRESET_ICONS = ['i', '?', '★', '👁️', '🔬', '💡', '📍', '▶', '⚠️', '✨'];
 
+const HELP_TEXTS = {
+  showNavList: {
+    title: 'Visa punktlista',
+    body: 'Visar listan med alla punkter bredvid bilden när eleverna tittar på den. Avmarkera rutan om du vill att eleverna själva ska leta upp punkterna i bilden utan ledtrådar.'
+  },
+  showLabels: {
+    title: 'Visa etiketter',
+    body: 'Visar varje punkts rubrik synligt direkt intill markören på bilden. Praktiskt på översiktsbilder, men lämna rutan av om du vill hålla bilden ren eller låta eleverna gissa först.'
+  },
+  background: {
+    title: 'Bakgrundsbild',
+    body: 'Här väljer eller byter du huvudbilden som punkterna sitter på. Om du byter bild ligger alla dina färdiga punkter och texter kvar så att inget arbete går förlorat.'
+  },
+  sizeMeter: {
+    title: 'Storlek & molngräns',
+    body: 'Visar hur mycket utrymme bilden och dess närbilder tar tillsammans, eftersom varje projekt i molnet får vara högst 950 KB. Blir det fullt kan du istället klistra in bildlänkar som inte tar något utrymme alls.'
+  },
+  tags: {
+    title: 'Taggar',
+    body: 'Nyckelord som gör det lättare för dig och dina kollegor att söka och filtrera fram bilden i biblioteket. Skriv till exempel ämne, tema eller årskurs och tryck Enter efter varje tagg.'
+  },
+  description: {
+    title: 'Kort instruktion till eleverna',
+    body: 'En kort text som visas högst upp ovanför bilden i elevläget. Perfekt för en snabb uppmaning, till exempel vad eleverna ska fokusera på eller göra med bilden.'
+  },
+  pointOrder: {
+    title: 'Ordning & ta bort punkt',
+    body: 'Pilarna flyttar punkten uppåt eller nedåt i punktlistan och uppdaterar samtidigt numreringen på bilden. Papperskorgen (eller Delete-tangenten) tar bort punkten, alltid med en säkerhetsfråga först.'
+  },
+  hsTitle: {
+    title: 'Rubrik',
+    body: 'Namnet på punkten som visas i vänsterlistan och högst upp i faktarutan när någon klickar på den. Håll gärna rubriken kort så att den är lätt att läsa och skumma igenom.'
+  },
+  hsBody: {
+    title: 'Informationstext',
+    body: 'Här skriver du själva förklaringen, faktan eller uppgiften som visas bredvid bilden när man klickar på punkten. Du kan göra vanliga radbrytningar för att dela upp texten i stycken.'
+  },
+  hsImage: {
+    title: 'Bild i inforutan',
+    body: 'Lägger till en extra bild inne i faktarutan, till exempel en närbild, ett foto eller en detaljritning. Eleverna kan klicka på bilden i faktarutan för att förstora den över hela skärmen.'
+  },
+  hsShape: {
+    title: 'Form på markören',
+    body: 'Välj hur punkten ser ut på bilden: fylld cirkel, genomskinlig ring som inte täcker text under, klickbar ruta för ett helt område eller en textskylt. Du kan när som helst byta form utan att förlora din text.'
+  },
+  hsMarkerType: {
+    title: 'Innehåll i cirkeln',
+    body: 'Bestämmer vad som visas inuti en fylld cirkel: löpande siffra, en symbol eller ett enkelt plustecken. Siffror passar bra när du vill att eleverna ska gå igenom punkterna i en bestämd ordning.'
+  },
+  hsIcon: {
+    title: 'Välj ikon',
+    body: 'Välj en enkel symbol som passar punktens innehåll, till exempel ett frågetecken för en uppgift eller en varningstriangel. Symbolen visas både på bilden och i listan till vänster.'
+  },
+  hsSize: {
+    title: 'Storlek',
+    body: 'Ändrar hur stor markören är på bilden mellan liten, normal och stor. Använd liten om många punkter ligger tätt ihop, eller stor om du vill lyfta fram något extra viktigt.'
+  },
+  hsColor: {
+    title: 'Färg på punkten',
+    body: 'Byter färg på markören och dess eventuella pekpilar så att den syns tydligt mot bakgrunden. Du kan också färgkoda olika typer av information, till exempel blått för fakta och rött för viktiga varningar.'
+  },
+  hsPulse: {
+    title: 'Mjuk pulserande ring',
+    body: 'Gör att punkten pulserar mjukt så att eleverna direkt ser att det går att klicka på den. Avmarkera rutan om du vill att just den här punkten ska ligga helt stilla och diskret.'
+  },
+  hsArrows: {
+    title: 'Pekpilar (träd från punkten)',
+    body: 'Lägger till en eller flera pilar som går ut från punkten och kan dras i valfri riktning på bilden. Perfekt när du vill sätta punkten lite vid sidan av så att den inte täcker viktiga detaljer.'
+  },
+  hsYoutube: {
+    title: 'YouTube-länk',
+    body: 'Klistra in en vanlig webbadress till en YouTube-film så bäddas videon in direkt i faktarutan. Eleverna kan spela upp filmen på plats utan att behöva lämna bilden.'
+  },
+  hsLinkUrl: {
+    title: 'Klickbar länk',
+    body: 'Lägger till en knapp längst ner i faktarutan som öppnar en valfri webbsida i en ny flik. Passar bra när du vill länka vidare till en artikel, ett formulär eller en fördjupningssida.'
+  },
+  hsLinkLabel: {
+    title: 'Text på länken',
+    body: 'Bestämmer vad det ska stå på länkknappen i faktarutan, till exempel "Läs artikeln" eller "Öppna övningen". Lämnar du fältet tomt visas standardtexten "Öppna länk".'
+  }
+};
+
 const DEFAULT_TAG_SUGGESTIONS = [
   'Biologi',
   'Människokroppen',
@@ -77,6 +160,9 @@ const state = {
   mode: 'edit', // 'edit' | 'present'
   isSharedView: false,
   selectedHotspotId: null,
+  hoveredHotspotId: null,
+  navSidebarCollapsed: false,
+  inspectorTab: 'point', // 'bg' | 'point'
   visitedIds: new Set(),
   modalIndex: -1,
   saveTimer: null,
@@ -169,6 +255,9 @@ const els = {
   btnBannerSave: $('btnBannerSave'),
 
   stageToolbar: $('stageToolbar'),
+  navSidebar: $('navSidebar'),
+  btnToggleNavSidebar: $('btnToggleNavSidebar'),
+  chkShowNavList: $('chkShowNavList'),
   chkShowLabels: $('chkShowLabels'),
   btnChangeBg: $('btnChangeBg'),
   btnSidebarUploadBg: $('btnSidebarUploadBg'),
@@ -211,6 +300,11 @@ const els = {
   btnAddCenterHotspot: $('btnAddCenterHotspot'),
   hotspotList: $('hotspotList'),
   hotspotListEmpty: $('hotspotListEmpty'),
+  tabInspectorBg: $('tabInspectorBg'),
+  tabInspectorPoint: $('tabInspectorPoint'),
+  inspectorBgPane: $('inspectorBgPane'),
+  inspectorPointPane: $('inspectorPointPane'),
+  hotspotEditorEmpty: $('hotspotEditorEmpty'),
   hotspotEditor: $('hotspotEditor'),
   btnMoveUp: $('btnMoveUp'),
   btnMoveDown: $('btnMoveDown'),
@@ -258,6 +352,18 @@ const els = {
   btnModalPrev: $('btnModalPrev'),
   btnModalNext: $('btnModalNext'),
 
+  factPanel: $('factPanel'),
+  factPanelBadge: $('factPanelBadge'),
+  factPanelTitle: $('factPanelTitle'),
+  factPanelImage: $('factPanelImage'),
+  factPanelVideo: $('factPanelVideo'),
+  factPanelText: $('factPanelText'),
+  factPanelLink: $('factPanelLink'),
+  factPanelStep: $('factPanelStep'),
+  btnCloseFactPanel: $('btnCloseFactPanel'),
+  btnFactPrev: $('btnFactPrev'),
+  btnFactNext: $('btnFactNext'),
+
   projectsModalBackdrop: $('projectsModalBackdrop'),
   btnCloseProjects: $('btnCloseProjects'),
   tabMyMaterial: $('tabMyMaterial'),
@@ -294,6 +400,10 @@ const els = {
   fileBgInput: $('fileBgInput'),
   fileHsImageInput: $('fileHsImageInput'),
   fileJsonInput: $('fileJsonInput'),
+  helpPopover: $('helpPopover'),
+  helpPopoverTitle: $('helpPopoverTitle'),
+  helpPopoverBody: $('helpPopoverBody'),
+  btnCloseHelpPopover: $('btnCloseHelpPopover'),
   toast: $('toast')
 };
 
@@ -378,6 +488,8 @@ function setView(view) {
   setUnsavedChanges(state.hasUnsavedCloudChanges);
   if (isHome) {
     closeInfoModal();
+    closeFactPanel();
+    closeHelpPopover();
     renderHomeView();
   }
 }
@@ -487,6 +599,7 @@ function createEmptyProject() {
     description: '',
     backgroundImage: '',
     showLabels: false,
+    showNavList: true,
     sharedWithColleagues: true,
     hotspots: [],
     createdAt: now,
@@ -612,11 +725,13 @@ function loadProjectIntoState(project) {
   state.project = {
     ...createEmptyProject(),
     ...project,
+    showNavList: project.showNavList !== false,
     tags,
     subject: tags[0] || '',
     hotspots: Array.isArray(project.hotspots) ? project.hotspots : []
   };
   state.selectedHotspotId = state.project.hotspots[0]?.id || null;
+  state.hoveredHotspotId = null;
   state.visitedIds.clear();
   state.modalIndex = -1;
 
@@ -624,7 +739,12 @@ function loadProjectIntoState(project) {
   els.projectTagInput.value = '';
   els.projectDescInput.value = state.project.description || '';
   els.chkShowLabels.checked = Boolean(state.project.showLabels);
+  if (els.chkShowNavList) {
+    els.chkShowNavList.checked = state.project.showNavList !== false;
+  }
 
+  closeFactPanel({ silent: true });
+  setInspectorTab(state.project.backgroundImage ? 'point' : 'bg');
   setUnsavedChanges(false);
   renderProjectTagChips();
   refreshKnownTagSuggestions();
@@ -732,10 +852,87 @@ function setMode(mode) {
     isEdit || !state.project?.backgroundImage || !state.project?.hotspots.length
   );
 
-  if (!isEdit) {
-    closeInfoModal();
-  }
+  closeInfoModal();
+  closeFactPanel({ silent: true });
+  closeHelpPopover();
+  updateNavSidebarVisibility();
   renderAll();
+  setTimeout(() => renderArrows(), 240);
+}
+
+function setInspectorTab(tab) {
+  closeHelpPopover();
+  state.inspectorTab = tab === 'bg' ? 'bg' : 'point';
+  const isBg = state.inspectorTab === 'bg';
+  if (els.tabInspectorBg && els.tabInspectorPoint) {
+    els.tabInspectorBg.classList.toggle('active', isBg);
+    els.tabInspectorBg.setAttribute('aria-selected', String(isBg));
+    els.tabInspectorPoint.classList.toggle('active', !isBg);
+    els.tabInspectorPoint.setAttribute('aria-selected', String(!isBg));
+  }
+  if (els.inspectorBgPane && els.inspectorPointPane) {
+    els.inspectorBgPane.classList.toggle('hidden', !isBg);
+    els.inspectorPointPane.classList.toggle('hidden', isBg);
+  }
+}
+
+function updateNavSidebarVisibility() {
+  if (!els.navSidebar) return;
+  const isEdit = state.mode === 'edit';
+  const hasBg = Boolean(state.project?.backgroundImage);
+  const count = state.project?.hotspots?.length || 0;
+  const showInPresent = hasBg && count > 0 && state.project?.showNavList !== false;
+  const shouldShow = isEdit || showInPresent;
+
+  els.navSidebar.classList.toggle('hidden', !shouldShow);
+  els.navSidebar.classList.toggle('collapsed', state.navSidebarCollapsed);
+  if (els.btnToggleNavSidebar) {
+    els.btnToggleNavSidebar.textContent = state.navSidebarCollapsed ? '»' : '«';
+    els.btnToggleNavSidebar.title = state.navSidebarCollapsed ? 'Visa punktlista' : 'Fäll ihop punktlista';
+    els.btnToggleNavSidebar.setAttribute(
+      'aria-label',
+      state.navSidebarCollapsed ? 'Visa punktlista' : 'Fäll ihop punktlista'
+    );
+    els.btnToggleNavSidebar.setAttribute('aria-expanded', String(!state.navSidebarCollapsed));
+  }
+}
+
+/* ---------- Tvåvägs hover-synk (Lista ↔ Bild) ---------- */
+
+function applyHoverClasses() {
+  const hid = state.hoveredHotspotId;
+  els.hotspotsLayer.querySelectorAll('.hotspot-pin').forEach((el) => {
+    el.classList.toggle('is-hovered', Boolean(hid && el.dataset.id === hid));
+  });
+  if (els.arrowsLayer) {
+    els.arrowsLayer.querySelectorAll('g[data-hotspot-id]').forEach((g) => {
+      g.classList.toggle('is-hovered', Boolean(hid && g.getAttribute('data-hotspot-id') === hid));
+    });
+  }
+  els.hotspotList.querySelectorAll('.hotspot-list-item').forEach((li) => {
+    li.classList.toggle('is-hovered', Boolean(hid && li.dataset.hotspotId === hid));
+  });
+}
+
+function setHoveredHotspot(id, source = 'list') {
+  if (state.hoveredHotspotId === id) return;
+  state.hoveredHotspotId = id;
+  applyHoverClasses();
+  if (source === 'stage' && id && !state.navSidebarCollapsed) {
+    const li = els.hotspotList.querySelector(
+      `.hotspot-list-item[data-hotspot-id="${CSS.escape(id)}"]`
+    );
+    if (li) {
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+}
+
+function clearHoveredHotspot(id) {
+  if (id && state.hoveredHotspotId !== id) return;
+  if (!state.hoveredHotspotId) return;
+  state.hoveredHotspotId = null;
+  applyHoverClasses();
 }
 
 /* ---------- Rendering ---------- */
@@ -837,6 +1034,13 @@ function renderArrows() {
   const pinScale = round3(1 / Math.pow(state.zoom, 0.72));
   const svgNS = 'http://www.w3.org/2000/svg';
 
+  const activePresentId =
+    state.mode === 'present' && state.modalIndex >= 0
+      ? state.project.hotspots[state.modalIndex]?.id || null
+      : null;
+
+  els.imageFrame.classList.toggle('has-open-fact', Boolean(activePresentId));
+
   state.project.hotspots.forEach((hs, idx) => {
     const arrows = Array.isArray(hs.arrows) ? hs.arrows : [];
     if (!arrows.length) return;
@@ -869,6 +1073,9 @@ function renderArrows() {
       const pts = `${x2.toFixed(1)},${y2.toFixed(1)} ${leftX.toFixed(1)},${leftY.toFixed(1)} ${rightX.toFixed(1)},${rightY.toFixed(1)}`;
 
       const g = document.createElementNS(svgNS, 'g');
+      g.setAttribute('data-hotspot-id', hs.id);
+      if (state.hoveredHotspotId === hs.id) g.classList.add('is-hovered');
+      if (activePresentId === hs.id) g.classList.add('active-fact');
 
       // Bred osynlig klickyta längs hela pilen så var man än trycker på pilen funkar det!
       const hitLine = document.createElementNS(svgNS, 'line');
@@ -910,12 +1117,20 @@ function renderArrows() {
           openInfoModal(idx);
         } else {
           state.selectedHotspotId = hs.id;
+          setInspectorTab('point');
           renderAll();
         }
       };
 
+      const onArrowEnter = () => setHoveredHotspot(hs.id, 'stage');
+      const onArrowLeave = () => clearHoveredHotspot(hs.id);
+
       hitLine.addEventListener('click', onArrowClick);
       headFill.addEventListener('click', onArrowClick);
+      hitLine.addEventListener('pointerenter', onArrowEnter);
+      hitLine.addEventListener('pointerleave', onArrowLeave);
+      headFill.addEventListener('pointerenter', onArrowEnter);
+      headFill.addEventListener('pointerleave', onArrowLeave);
 
       g.append(hitLine, haloLine, headHalo, mainLine, headFill);
       els.arrowsLayer.appendChild(g);
@@ -947,6 +1162,13 @@ function renderStage() {
 
   els.hotspotsLayer.innerHTML = '';
 
+  const activePresentId =
+    state.mode === 'present' && state.modalIndex >= 0
+      ? state.project.hotspots[state.modalIndex]?.id || null
+      : null;
+
+  els.imageFrame.classList.toggle('has-open-fact', Boolean(activePresentId));
+
   state.project.hotspots.forEach((hs, idx) => {
     const shape = hs.shape || 'circle';
     const size = hs.size || 'md';
@@ -955,12 +1177,18 @@ function renderStage() {
     const pin = document.createElement('button');
     pin.type = 'button';
     pin.className = `hotspot-pin shape-${shape} size-${size}`;
-    if (hs.pulse !== false && shape !== 'box') pin.classList.add('pulse');
+    if (hs.pulse !== false) pin.classList.add('pulse');
     if (state.mode === 'edit' && hs.id === state.selectedHotspotId) {
       pin.classList.add('selected');
     }
+    if (state.mode === 'present' && hs.id === activePresentId) {
+      pin.classList.add('active-fact');
+    }
     if (state.mode === 'present' && state.visitedIds.has(hs.id)) {
       pin.classList.add('visited');
+    }
+    if (state.hoveredHotspotId === hs.id) {
+      pin.classList.add('is-hovered');
     }
 
     pin.style.left = `${hs.x}%`;
@@ -1002,9 +1230,11 @@ function renderStage() {
       pin.textContent = getPinContent(hs, idx);
     }
 
-    if (state.project.showLabels && hs.title && shape !== 'label') {
+    if (hs.title && shape !== 'label') {
       const tag = document.createElement('span');
-      tag.className = 'hotspot-label-tag';
+      tag.className = state.project.showLabels
+        ? 'hotspot-label-tag'
+        : 'hotspot-label-tag hotspot-hover-tip';
       tag.textContent = hs.title;
       pin.appendChild(tag);
     }
@@ -1058,6 +1288,7 @@ function setupBoxResize(handle, pin, hs) {
       handle.removeEventListener('pointerup', onUp);
       handle.removeEventListener('pointercancel', onUp);
       state.selectedHotspotId = hs.id;
+      setInspectorTab('point');
       scheduleSave();
       renderAll();
     };
@@ -1074,6 +1305,7 @@ function setupArrowTipDrag(handle, hs, arrow) {
     handle.setPointerCapture(e.pointerId);
     handle.classList.add('dragging');
     state.selectedHotspotId = hs.id;
+    setInspectorTab('point');
 
     const onMove = (ev) => {
       const rect = els.stageImage.getBoundingClientRect();
@@ -1102,6 +1334,9 @@ function setupArrowTipDrag(handle, hs, arrow) {
 }
 
 function setupPinInteraction(pin, hs, idx) {
+  pin.addEventListener('pointerenter', () => setHoveredHotspot(hs.id, 'stage'));
+  pin.addEventListener('pointerleave', () => clearHoveredHotspot(hs.id));
+
   if (state.mode === 'present') {
     pin.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1152,6 +1387,7 @@ function setupPinInteraction(pin, hs, idx) {
       pin.classList.remove('dragging');
 
       state.selectedHotspotId = hs.id;
+      setInspectorTab('point');
       if (moved) {
         scheduleSave();
       }
@@ -1174,25 +1410,111 @@ function renderHotspotList() {
   els.hotspotCount.textContent = String(list.length);
   els.hotspotListEmpty.classList.toggle('hidden', list.length > 0);
   els.hotspotList.innerHTML = '';
+  updateNavSidebarVisibility();
+
+  const isEdit = state.mode === 'edit';
+  const activePresentId =
+    !isEdit && state.modalIndex >= 0 ? list[state.modalIndex]?.id || null : null;
 
   list.forEach((hs, idx) => {
     const li = document.createElement('li');
     li.className = 'hotspot-list-item';
-    if (hs.id === state.selectedHotspotId) li.classList.add('active');
+    li.dataset.hotspotId = hs.id;
+    li.style.setProperty('--item-color', hs.color || '#2563eb');
+
+    const isActive = isEdit ? hs.id === state.selectedHotspotId : hs.id === activePresentId;
+    if (isActive) li.classList.add('active');
+    if (hs.id === state.hoveredHotspotId) li.classList.add('is-hovered');
 
     const dot = document.createElement('span');
     dot.className = 'list-dot';
     dot.style.background = hs.color || '#2563eb';
     dot.textContent = getPinContent(hs, idx);
 
+    const main = document.createElement('div');
+    main.className = 'list-item-main';
+
     const title = document.createElement('span');
     title.className = 'list-title';
     title.textContent = hs.title || `Punkt ${idx + 1}`;
+    main.appendChild(title);
 
-    li.append(dot, title);
+    if (isEdit) {
+      const hasBody = Boolean(hs.body && hs.body.trim());
+      const hasImg = Boolean(hs.image);
+      const hasYt = Boolean(extractYoutubeId(hs.youtubeUrl || ''));
+      const hasLink = Boolean(sanitizeHttpUrl(hs.linkUrl || ''));
+      const hasArrows = Array.isArray(hs.arrows) && hs.arrows.length > 0;
+      const isEmpty = !hasBody && !hasImg && !hasYt && !hasLink;
+
+      const meta = document.createElement('div');
+      meta.className = 'list-meta-row';
+      if (isEmpty) {
+        const emptyBadge = document.createElement('span');
+        emptyBadge.className = 'list-empty-badge';
+        emptyBadge.textContent = 'Saknar text';
+        meta.appendChild(emptyBadge);
+      } else {
+        if (hasBody) {
+          const c = document.createElement('span');
+          c.className = 'list-media-chip';
+          c.title = 'Har text';
+          c.textContent = '📝';
+          meta.appendChild(c);
+        }
+        if (hasImg) {
+          const c = document.createElement('span');
+          c.className = 'list-media-chip';
+          c.title = 'Har bild';
+          c.textContent = '📷';
+          meta.appendChild(c);
+        }
+        if (hasYt) {
+          const c = document.createElement('span');
+          c.className = 'list-media-chip';
+          c.title = 'Har YouTube-video';
+          c.textContent = '▶';
+          meta.appendChild(c);
+        }
+        if (hasLink) {
+          const c = document.createElement('span');
+          c.className = 'list-media-chip';
+          c.title = 'Har länk';
+          c.textContent = '🔗';
+          meta.appendChild(c);
+        }
+      }
+      if (hasArrows) {
+        const c = document.createElement('span');
+        c.className = 'list-media-chip';
+        c.title = 'Har pekpil';
+        c.textContent = '↗';
+        meta.appendChild(c);
+      }
+      main.appendChild(meta);
+    }
+
+    li.append(dot, main);
+
+    if (!isEdit && state.visitedIds.has(hs.id)) {
+      const check = document.createElement('span');
+      check.className = 'list-visited-check';
+      check.title = 'Utforskad';
+      check.setAttribute('aria-label', 'Utforskad');
+      check.textContent = '✓';
+      li.appendChild(check);
+    }
+
+    li.addEventListener('pointerenter', () => setHoveredHotspot(hs.id, 'list'));
+    li.addEventListener('pointerleave', () => clearHoveredHotspot(hs.id));
     li.addEventListener('click', () => {
-      state.selectedHotspotId = hs.id;
-      renderAll();
+      if (state.mode === 'present') {
+        openInfoModal(idx);
+      } else {
+        state.selectedHotspotId = hs.id;
+        setInspectorTab('point');
+        renderAll();
+      }
     });
 
     els.hotspotList.appendChild(li);
@@ -1202,6 +1524,9 @@ function renderHotspotList() {
 function renderInspectorEditor() {
   const hs = getSelectedHotspot();
   els.hotspotEditor.classList.toggle('hidden', !hs);
+  if (els.hotspotEditorEmpty) {
+    els.hotspotEditorEmpty.classList.toggle('hidden', Boolean(hs));
+  }
   if (!hs) return;
 
   const idx = state.project.hotspots.findIndex((item) => item.id === hs.id);
@@ -1293,7 +1618,44 @@ function renderPresentMeta() {
   );
 }
 
-/* ---------- Info Modal (Elevläge & förhandsvisning) ---------- */
+/* ---------- Faktapanel (Elevläge) & Info-modal (Förhandsvisning i redigerare) ---------- */
+
+function populateInfoSurface(targets, hs, idx, total) {
+  targets.badge.style.background = hs.color || '#2563eb';
+  targets.badge.textContent = getPinContent(hs, idx);
+  targets.title.textContent = hs.title || `Punkt ${idx + 1}`;
+  targets.text.textContent = hs.body || 'Ingen text inlagd ännu.';
+
+  if (hs.image) {
+    targets.image.src = hs.image;
+    targets.image.alt = hs.title || '';
+    targets.image.classList.remove('hidden');
+  } else {
+    targets.image.classList.add('hidden');
+  }
+
+  const ytId = extractYoutubeId(hs.youtubeUrl || '');
+  if (ytId) {
+    targets.video.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${ytId}" title="YouTube-video" allowfullscreen></iframe>`;
+    targets.video.classList.remove('hidden');
+  } else {
+    targets.video.innerHTML = '';
+    targets.video.classList.add('hidden');
+  }
+
+  const cleanLink = sanitizeHttpUrl(hs.linkUrl || '');
+  if (cleanLink) {
+    targets.link.href = cleanLink;
+    targets.link.textContent = `${hs.linkLabel || 'Öppna länk'} ↗`;
+    targets.link.classList.remove('hidden');
+  } else {
+    targets.link.classList.add('hidden');
+  }
+
+  targets.step.textContent = `${idx + 1} / ${total}`;
+  targets.prevBtn.style.visibility = total > 1 ? 'visible' : 'hidden';
+  targets.nextBtn.style.visibility = total > 1 ? 'visible' : 'hidden';
+}
 
 function openInfoModal(index) {
   const list = state.project?.hotspots || [];
@@ -1304,52 +1666,138 @@ function openInfoModal(index) {
 
   if (state.mode === 'present') {
     state.visitedIds.add(hs.id);
+
+    populateInfoSurface(
+      {
+        badge: els.factPanelBadge,
+        title: els.factPanelTitle,
+        image: els.factPanelImage,
+        video: els.factPanelVideo,
+        text: els.factPanelText,
+        link: els.factPanelLink,
+        step: els.factPanelStep,
+        prevBtn: els.btnFactPrev,
+        nextBtn: els.btnFactNext
+      },
+      hs,
+      state.modalIndex,
+      list.length
+    );
+
+    els.presentCounter.textContent = `Punkt ${state.modalIndex + 1} av ${list.length}: ${hs.title || ''}`;
+    const wasOpen = els.factPanel.classList.contains('open');
+    els.factPanel.classList.add('open');
+    els.factPanel.setAttribute('aria-hidden', 'false');
+
     renderStage();
+    renderHotspotList();
     renderPresentMeta();
+
+    // Rita om pilarna efter att bilden skalats dynamiskt bredvid faktapanelen
+    if (!wasOpen) {
+      setTimeout(() => renderArrows(), 260);
+    }
+    if (window.innerWidth <= 960) {
+      els.factPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    return;
   }
 
-  els.infoModalBadge.style.background = hs.color || '#2563eb';
-  els.infoModalBadge.textContent = getPinContent(hs, state.modalIndex);
-  els.infoModalTitle.textContent = hs.title || `Punkt ${state.modalIndex + 1}`;
-  els.infoModalText.textContent = hs.body || 'Ingen text inlagd ännu.';
-
-  if (hs.image) {
-    els.infoModalImage.src = hs.image;
-    els.infoModalImage.alt = hs.title || '';
-    els.infoModalImage.classList.remove('hidden');
-  } else {
-    els.infoModalImage.classList.add('hidden');
-  }
-
-  const ytId = extractYoutubeId(hs.youtubeUrl || '');
-  if (ytId) {
-    els.infoModalVideo.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${ytId}" title="YouTube-video" allowfullscreen></iframe>`;
-    els.infoModalVideo.classList.remove('hidden');
-  } else {
-    els.infoModalVideo.innerHTML = '';
-    els.infoModalVideo.classList.add('hidden');
-  }
-
-  const cleanLink = sanitizeHttpUrl(hs.linkUrl || '');
-  if (cleanLink) {
-    els.infoModalLink.href = cleanLink;
-    els.infoModalLink.textContent = `${hs.linkLabel || 'Öppna länk'} ↗`;
-    els.infoModalLink.classList.remove('hidden');
-  } else {
-    els.infoModalLink.classList.add('hidden');
-  }
-
-  els.infoModalStep.textContent = `${state.modalIndex + 1} / ${list.length}`;
-  els.presentCounter.textContent = `Punkt ${state.modalIndex + 1} av ${list.length}: ${hs.title || ''}`;
-  els.btnModalPrev.style.visibility = list.length > 1 ? 'visible' : 'hidden';
-  els.btnModalNext.style.visibility = list.length > 1 ? 'visible' : 'hidden';
+  // Dubbelklick i redigeringsläget öppnar förhandsvisnings-modalen
+  populateInfoSurface(
+    {
+      badge: els.infoModalBadge,
+      title: els.infoModalTitle,
+      image: els.infoModalImage,
+      video: els.infoModalVideo,
+      text: els.infoModalText,
+      link: els.infoModalLink,
+      step: els.infoModalStep,
+      prevBtn: els.btnModalPrev,
+      nextBtn: els.btnModalNext
+    },
+    hs,
+    state.modalIndex,
+    list.length
+  );
 
   els.infoModalBackdrop.classList.remove('hidden');
+}
+
+function closeFactPanel({ silent = false } = {}) {
+  if (!els.factPanel) return;
+  const wasOpen = els.factPanel.classList.contains('open');
+  els.factPanel.classList.remove('open');
+  els.factPanel.setAttribute('aria-hidden', 'true');
+  els.factPanelVideo.innerHTML = '';
+  if (els.imageFrame) {
+    els.imageFrame.classList.remove('has-open-fact');
+  }
+  if (state.mode === 'present') {
+    state.modalIndex = -1;
+    if (els.presentCounter) {
+      els.presentCounter.textContent = 'Klicka på en punkt i bilden';
+    }
+  }
+  if (wasOpen && !silent) {
+    renderStage();
+    renderHotspotList();
+    setTimeout(() => renderArrows(), 260);
+  }
 }
 
 function closeInfoModal() {
   els.infoModalBackdrop.classList.add('hidden');
   els.infoModalVideo.innerHTML = '';
+}
+
+/* ---------- Hjälpruta för inställningar (klickbart i-märke) ---------- */
+
+let activeHelpBtn = null;
+
+function closeHelpPopover() {
+  if (activeHelpBtn) {
+    activeHelpBtn.classList.remove('active');
+    activeHelpBtn = null;
+  }
+  if (els.helpPopover) {
+    els.helpPopover.classList.add('hidden');
+  }
+}
+
+function toggleHelpPopover(btn) {
+  const key = btn?.dataset?.helpKey;
+  const info = key ? HELP_TEXTS[key] : null;
+  if (!info || !els.helpPopover) return;
+
+  if (activeHelpBtn === btn && !els.helpPopover.classList.contains('hidden')) {
+    closeHelpPopover();
+    return;
+  }
+
+  closeHelpPopover();
+  activeHelpBtn = btn;
+  btn.classList.add('active');
+
+  els.helpPopoverTitle.textContent = info.title;
+  els.helpPopoverBody.textContent = info.body;
+  els.helpPopover.classList.remove('hidden');
+
+  // Positionera smart bredvid/under (i)-knappen men alltid säkert innanför skärmkanten
+  const rect = btn.getBoundingClientRect();
+  const popRect = els.helpPopover.getBoundingClientRect();
+  const margin = 12;
+
+  let left = rect.left + rect.width / 2 - popRect.width / 2;
+  left = clamp(left, margin, window.innerWidth - popRect.width - margin);
+
+  let top = rect.bottom + 8;
+  if (top + popRect.height > window.innerHeight - margin) {
+    top = Math.max(margin, rect.top - popRect.height - 8);
+  }
+
+  els.helpPopover.style.left = `${Math.round(left)}px`;
+  els.helpPopover.style.top = `${Math.round(top)}px`;
 }
 
 /* ---------- Hotspot Actions ---------- */
@@ -1390,6 +1838,7 @@ function addHotspotAt(xPct, yPct) {
 
   state.project.hotspots.push(hs);
   state.selectedHotspotId = hs.id;
+  setInspectorTab('point');
   scheduleSave();
   renderAll();
 
@@ -1397,7 +1846,7 @@ function addHotspotAt(xPct, yPct) {
   els.hsTitle.select();
 }
 
-function deleteSelectedHotspot() {
+function deleteSelectedHotspot({ alwaysConfirm = false } = {}) {
   const hs = getSelectedHotspot();
   if (!hs) return;
   const hasContent = Boolean(
@@ -1406,13 +1855,14 @@ function deleteSelectedHotspot() {
       (hs.youtubeUrl && hs.youtubeUrl.trim()) ||
       (hs.linkUrl && hs.linkUrl.trim())
   );
-  if (
-    hasContent &&
-    !confirm(
-      `Vill du ta bort punkten "${hs.title || 'denna punkt'}"? Text och media i punkten går inte att ångra.`
-    )
-  ) {
-    return;
+  if (alwaysConfirm || hasContent) {
+    const label = hs.title || 'denna punkt';
+    const msg = hasContent
+      ? `Vill du radera punkten "${label}"? Text och media i punkten går inte att ångra.`
+      : `Vill du radera punkten "${label}"?`;
+    if (!confirm(msg)) {
+      return;
+    }
   }
   const idx = state.project.hotspots.findIndex((h) => h.id === hs.id);
   state.project.hotspots.splice(idx, 1);
@@ -2964,6 +3414,20 @@ function bindEvents() {
     renderStage();
   });
 
+  els.chkShowNavList.addEventListener('change', () => {
+    state.project.showNavList = els.chkShowNavList.checked;
+    scheduleSave();
+  });
+
+  els.btnToggleNavSidebar.addEventListener('click', () => {
+    state.navSidebarCollapsed = !state.navSidebarCollapsed;
+    updateNavSidebarVisibility();
+    setTimeout(() => renderArrows(), 240);
+  });
+
+  els.tabInspectorBg.addEventListener('click', () => setInspectorTab('bg'));
+  els.tabInspectorPoint.addEventListener('click', () => setInspectorTab('point'));
+
   // Bakgrundsbild: klick, dra-och-släpp (på hela bildytan!), URL och ta bort
   els.btnUploadBg.addEventListener('click', () => els.fileBgInput.click());
   els.btnChangeBg.addEventListener('click', () => els.fileBgInput.click());
@@ -3179,6 +3643,7 @@ function bindEvents() {
     if (!hs) return;
     hs.body = els.hsBody.value;
     scheduleSave();
+    renderHotspotList();
   });
 
   // Rita om pilarna automatiskt när bilden laddas klart eller fönstret ändrar storlek
@@ -3253,7 +3718,7 @@ function bindEvents() {
 
   els.btnMoveUp.addEventListener('click', () => moveSelectedHotspot(-1));
   els.btnMoveDown.addEventListener('click', () => moveSelectedHotspot(1));
-  els.btnDeleteHotspot.addEventListener('click', deleteSelectedHotspot);
+  els.btnDeleteHotspot.addEventListener('click', () => deleteSelectedHotspot({ alwaysConfirm: true }));
 
   // Extra bild i punkt (fil, bildlänk eller ⌘V)
   els.btnUploadHsImage.addEventListener('click', () => els.fileHsImageInput.click());
@@ -3286,6 +3751,7 @@ function bindEvents() {
     els.hsImageUrlForm.classList.add('hidden');
     scheduleSave();
     renderInspectorEditor();
+    renderHotspotList();
     updateSizeMeter();
     showToast('Bildlänk tillagd i punkten (0 KB)!');
   });
@@ -3296,6 +3762,7 @@ function bindEvents() {
     hs.image = '';
     scheduleSave();
     renderInspectorEditor();
+    renderHotspotList();
     updateSizeMeter();
   });
 
@@ -3324,6 +3791,7 @@ function bindEvents() {
     if (!hs) return;
     hs.youtubeUrl = els.hsYoutube.value;
     scheduleSave();
+    renderHotspotList();
   });
 
   els.hsLinkUrl.addEventListener('input', () => {
@@ -3331,6 +3799,7 @@ function bindEvents() {
     if (!hs) return;
     hs.linkUrl = els.hsLinkUrl.value;
     scheduleSave();
+    renderHotspotList();
   });
 
   els.hsLinkLabel.addEventListener('input', () => {
@@ -3340,17 +3809,23 @@ function bindEvents() {
     scheduleSave();
   });
 
-  // Elevläge-navigering, modal & helskärms-lightbox för närbild
+  // Elevläge-navigering, faktapanel, modal & helskärms-lightbox för närbild
   els.btnCloseInfoModal.addEventListener('click', closeInfoModal);
   els.infoModalBackdrop.addEventListener('click', (e) => {
     if (e.target === els.infoModalBackdrop) closeInfoModal();
   });
-  els.infoModalImage.addEventListener('click', () => {
-    if (!els.infoModalImage.src) return;
-    els.lightboxImage.src = els.infoModalImage.src;
-    els.lightboxImage.alt = els.infoModalImage.alt || '';
+  els.btnCloseFactPanel.addEventListener('click', () => closeFactPanel());
+  els.btnFactPrev.addEventListener('click', () => openInfoModal(state.modalIndex - 1));
+  els.btnFactNext.addEventListener('click', () => openInfoModal(state.modalIndex + 1));
+
+  const openLightboxFor = (imgEl) => {
+    if (!imgEl?.src) return;
+    els.lightboxImage.src = imgEl.src;
+    els.lightboxImage.alt = imgEl.alt || '';
     els.lightboxBackdrop.classList.remove('hidden');
-  });
+  };
+  els.infoModalImage.addEventListener('click', () => openLightboxFor(els.infoModalImage));
+  els.factPanelImage.addEventListener('click', () => openLightboxFor(els.factPanelImage));
   els.btnCloseLightbox.addEventListener('click', () => els.lightboxBackdrop.classList.add('hidden'));
   els.lightboxBackdrop.addEventListener('click', (e) => {
     if (e.target === els.lightboxBackdrop) els.lightboxBackdrop.classList.add('hidden');
@@ -3362,6 +3837,10 @@ function bindEvents() {
   els.btnNextHotspot.addEventListener('click', () => openInfoModal(state.modalIndex < 0 ? 0 : state.modalIndex + 1));
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && els.helpPopover && !els.helpPopover.classList.contains('hidden')) {
+      closeHelpPopover();
+      return;
+    }
     if (!els.lightboxBackdrop.classList.contains('hidden')) {
       if (e.key === 'Escape') els.lightboxBackdrop.classList.add('hidden');
       return;
@@ -3372,26 +3851,84 @@ function bindEvents() {
       if (e.key === 'ArrowRight') openInfoModal(state.modalIndex + 1);
       return;
     }
-    // Zoom-kortkommandon när inget textfält har fokus
-    const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (state.view !== 'editor' || !state.project?.backgroundImage) return;
+    if (els.factPanel.classList.contains('open')) {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT') {
+        if (e.key === 'Escape') {
+          closeFactPanel();
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          openInfoModal(state.modalIndex - 1);
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          openInfoModal(state.modalIndex + 1);
+          return;
+        }
+      }
+    }
+    // Kortkommandon när inget textfält har fokus
+    const activeEl = document.activeElement;
+    const tag = activeEl?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl?.isContentEditable) return;
+    if (state.view !== 'editor') return;
+
+    const anyDialogOpen =
+      !els.projectsModalBackdrop.classList.contains('hidden') ||
+      !els.adminModalBackdrop.classList.contains('hidden') ||
+      !els.authModalBackdrop.classList.contains('hidden') ||
+      !els.saveModalBackdrop.classList.contains('hidden') ||
+      !els.publishModalBackdrop.classList.contains('hidden');
+    if (anyDialogOpen) return;
+
+    if (state.mode === 'edit' && e.key === 'Delete' && state.selectedHotspotId) {
+      e.preventDefault();
+      deleteSelectedHotspot({ alwaysConfirm: true });
+      return;
+    }
+
+    if (!state.project?.backgroundImage) return;
     if (e.key === '+' || e.key === '=') setZoom(state.zoom + 0.35);
     if (e.key === '-') setZoom(state.zoom - 0.35);
     if (e.key === '0') resetZoom();
   });
 
-  // Export-dropdown
+  // Export-dropdown & (i)-hjälprutor
   els.btnExportMenu.addEventListener('click', (e) => {
     e.stopPropagation();
     const isHidden = els.exportDropdown.classList.toggle('hidden');
     els.btnExportMenu.setAttribute('aria-expanded', String(!isHidden));
   });
 
-  document.addEventListener('click', () => {
+  els.btnCloseHelpPopover.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeHelpPopover();
+  });
+
+  els.helpPopover.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+
+  document.addEventListener('click', (e) => {
+    const helpBtn = e.target.closest('.info-help-btn');
+    if (helpBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleHelpPopover(helpBtn);
+      return;
+    }
+    if (!e.target.closest('#helpPopover')) {
+      closeHelpPopover();
+    }
     els.exportDropdown.classList.add('hidden');
     els.btnExportMenu.setAttribute('aria-expanded', 'false');
   });
+
+  [els.inspectorBgPane, els.inspectorPointPane].forEach((pane) => {
+    pane?.addEventListener('scroll', closeHelpPopover, { passive: true });
+  });
+  window.addEventListener('resize', closeHelpPopover);
 
   els.btnDownloadHtml.addEventListener('click', () => {
     if (!state.project?.backgroundImage) {
@@ -3685,6 +4222,7 @@ async function handleHotspotImageFile(hs, file) {
     });
     scheduleSave();
     renderInspectorEditor();
+    renderHotspotList();
     updateSizeMeter();
     showToast('Bild tillagd i punkten!');
   } catch (err) {

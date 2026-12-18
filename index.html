@@ -138,7 +138,7 @@
               <form id="homeLoginForm" class="auth-form">
                 <div>
                   <label class="field-label" for="homeLoginUser">Användarnamn</label>
-                  <input type="text" id="homeLoginUser" class="input" placeholder="t.ex. viktor eller anna" autocomplete="username" required />
+                  <input type="text" id="homeLoginUser" class="input" placeholder="Användarnamn" autocomplete="username" required />
                 </div>
                 <div>
                   <label class="field-label" for="homeLoginPass">Lösenord</label>
@@ -270,7 +270,30 @@
 
     <!-- Huvudyta (Redigerare & Elevläge) -->
     <main class="workspace" id="workspace">
-      <!-- Bildyta (vänster/mitten) -->
+      <!-- Vänsterspalt: Gemensam navigeringslista över punkter (Redigera + Elevläge) -->
+      <aside class="nav-sidebar" id="navSidebar" aria-label="Navigeringslista över punkter">
+        <div class="nav-sidebar-header">
+          <div class="nav-sidebar-title-wrap">
+            <h3 class="nav-sidebar-title">Punkter (<span id="hotspotCount">0</span>)</h3>
+          </div>
+          <div class="nav-sidebar-actions">
+            <button type="button" id="btnAddCenterHotspot" class="btn btn-ghost btn-xs nav-edit-only" title="Lägg till en punkt i mitten">
+              + Ny
+            </button>
+            <button type="button" id="btnToggleNavSidebar" class="icon-btn nav-collapse-btn" title="Fäll ihop punktlista" aria-label="Fäll ihop punktlista" aria-expanded="true">
+              «
+            </button>
+          </div>
+        </div>
+        <div class="nav-sidebar-body">
+          <ul id="hotspotList" class="hotspot-list"></ul>
+          <p id="hotspotListEmpty" class="muted-note nav-empty-note">
+            Inga punkter ännu. Klicka direkt på bilden för att placera din första punkt!
+          </p>
+        </div>
+      </aside>
+
+      <!-- Bildyta (mitten – dynamisk bredd) -->
       <section class="stage-column" aria-label="Interaktiv bildyta">
         <!-- Verktygslist ovanför bilden -->
         <div class="stage-toolbar" id="stageToolbar">
@@ -278,9 +301,15 @@
             Klicka var som helst på bilden för att lägga till en punkt. Dra punkter för att flytta dem.
           </div>
           <div class="stage-controls">
+            <label class="toggle-chip" title="Visa navigeringslistan till vänster i elevläget">
+              <input type="checkbox" id="chkShowNavList" checked />
+              <span>Visa punktlista</span>
+              <button type="button" class="info-help-btn" data-help-key="showNavList" aria-label="Vad gör Visa punktlista?">i</button>
+            </label>
             <label class="toggle-chip" title="Visa rubriker intill punkterna">
               <input type="checkbox" id="chkShowLabels" />
               <span>Visa etiketter</span>
+              <button type="button" class="info-help-btn" data-help-key="showLabels" aria-label="Vad gör Visa etiketter?">i</button>
             </label>
             <button type="button" id="btnChangeBg" class="btn btn-secondary btn-sm">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
@@ -362,100 +391,132 @@
 
       <!-- Sidopanel (Redigerare i redigeringsläge) -->
       <aside class="inspector" id="inspector" aria-label="Redigera punkter och inställningar">
-        <!-- Prio 1: Bakgrundsbild -->
-        <div class="inspector-section bg-section">
-          <div class="section-header">
-            <h3>1. Bakgrundsbild</h3>
-            <button type="button" id="btnClearBg" class="btn btn-ghost btn-xs hidden" title="Ta bort bakgrundsbilden">
-              Ta bort
-            </button>
-          </div>
-          <div class="bg-actions-row">
-            <button type="button" id="btnSidebarUploadBg" class="btn btn-primary btn-sm" style="flex:1;">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-              <span id="sidebarBgBtnLabel">Välj bild från datorn</span>
-            </button>
-            <button type="button" id="btnToggleSidebarUrl" class="btn btn-secondary btn-sm" title="Hämta bakgrundsbild via webblänk">
-              Länk
-            </button>
-          </div>
-          <form id="sidebarBgUrlForm" class="sidebar-url-form hidden">
-            <input type="url" id="sidebarBgUrlInput" class="input" placeholder="https://exempel.se/bild.jpg" aria-label="Bildadress" />
-            <button type="submit" class="btn btn-secondary btn-sm">Hämta</button>
-          </form>
-          <p class="bg-drop-hint">Du kan även släppa en bildfil direkt på bildytan eller klistra in med ⌘V.</p>
-          <p class="gdpr-note-inline">
-            Tänk på upphovsrätt och GDPR – ladda inte upp foton på elever eller personuppgifter.
-          </p>
-          <div class="size-meter" id="sizeMeter" title="Projektets ungefärliga storlek (Firebases gratisplan har gräns på 950 KB per projekt)">
-            <div class="size-meter-row">
-              <span id="sizeMeterText">Storlek: 0 KB / 950 KB</span>
-              <span id="sizeMeterBadge" class="size-badge ok">Redo för molnet</span>
+        <div class="inspector-tabs" role="tablist" aria-label="Inställningsflikar">
+          <button type="button" id="tabInspectorBg" class="inspector-tab" role="tab" aria-selected="false">
+            Bakgrundsbild
+          </button>
+          <button type="button" id="tabInspectorPoint" class="inspector-tab active" role="tab" aria-selected="true">
+            Redigera punkt
+          </button>
+        </div>
+
+        <!-- Flik 1: Bakgrundsbild, taggar & elevinstruktion -->
+        <div id="inspectorBgPane" class="inspector-pane hidden">
+          <div class="inspector-section bg-section">
+            <div class="section-header">
+              <div class="label-with-help">
+                <h3>Bakgrundsbild</h3>
+                <button type="button" class="info-help-btn" data-help-key="background" aria-label="Om bakgrundsbild">i</button>
+              </div>
+              <button type="button" id="btnClearBg" class="btn btn-ghost btn-xs hidden" title="Ta bort bakgrundsbilden">
+                Ta bort
+              </button>
             </div>
-            <div class="size-bar-track">
-              <div class="size-bar-fill" id="sizeBarFill" style="width: 0%"></div>
+            <div class="bg-actions-row">
+              <button type="button" id="btnSidebarUploadBg" class="btn btn-primary btn-sm" style="flex:1;">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                <span id="sidebarBgBtnLabel">Välj bild från datorn</span>
+              </button>
+              <button type="button" id="btnToggleSidebarUrl" class="btn btn-secondary btn-sm" title="Hämta bakgrundsbild via webblänk">
+                Länk
+              </button>
             </div>
+            <form id="sidebarBgUrlForm" class="sidebar-url-form hidden">
+              <input type="url" id="sidebarBgUrlInput" class="input" placeholder="https://exempel.se/bild.jpg" aria-label="Bildadress" />
+              <button type="submit" class="btn btn-secondary btn-sm">Hämta</button>
+            </form>
+            <p class="bg-drop-hint">Du kan även släppa en bildfil direkt på bildytan eller klistra in med ⌘V.</p>
+            <p class="gdpr-note-inline">
+              Tänk på upphovsrätt och GDPR – ladda inte upp foton på elever eller personuppgifter.
+            </p>
+            <div class="size-meter" id="sizeMeter" title="Projektets ungefärliga storlek (Firebases gratisplan har gräns på 950 KB per projekt)">
+              <div class="size-meter-row">
+                <span class="label-with-help">
+                  <span id="sizeMeterText">Storlek: 0 KB / 950 KB</span>
+                  <button type="button" class="info-help-btn" data-help-key="sizeMeter" aria-label="Om projektstorlek">i</button>
+                </span>
+                <span id="sizeMeterBadge" class="size-badge ok">Redo för molnet</span>
+              </div>
+              <div class="size-bar-track">
+                <div class="size-bar-fill" id="sizeBarFill" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Taggar & elevinstruktion -->
+          <div class="inspector-section compact">
+            <div class="field" style="margin-bottom:10px;">
+              <div class="label-with-help field-label-gap">
+                <label class="field-label" style="margin:0;" for="projectTagInput">Taggar (ämne, tema, årskurs)</label>
+                <button type="button" class="info-help-btn" data-help-key="tags" aria-label="Om taggar">i</button>
+              </div>
+              <div id="projectTagChips" class="tag-chips-list"></div>
+              <div class="tag-input-row">
+                <input
+                  type="text"
+                  id="projectTagInput"
+                  class="input"
+                  list="tagSuggestions"
+                  placeholder="Skriv tagg + Enter (t.ex. Biologi)"
+                />
+                <button type="button" id="btnAddProjectTag" class="btn btn-secondary btn-sm" title="Lägg till tagg">+</button>
+              </div>
+              <datalist id="tagSuggestions"></datalist>
+            </div>
+            <div class="label-with-help field-label-gap">
+              <label class="field-label" style="margin:0;" for="projectDescInput">Kort instruktion till eleverna (valfritt)</label>
+              <button type="button" class="info-help-btn" data-help-key="description" aria-label="Om elevinstruktion">i</button>
+            </div>
+            <input
+              type="text"
+              id="projectDescInput"
+              class="input"
+              placeholder="T.ex. Klicka på punkterna för att lära dig ögats delar"
+            />
           </div>
         </div>
 
-        <!-- Taggar & elevinstruktion -->
-        <div class="inspector-section compact">
-          <div class="field" style="margin-bottom:10px;">
-            <label class="field-label" for="projectTagInput">Taggar (ämne, tema, årskurs)</label>
-            <div id="projectTagChips" class="tag-chips-list"></div>
-            <div class="tag-input-row">
-              <input
-                type="text"
-                id="projectTagInput"
-                class="input"
-                list="tagSuggestions"
-                placeholder="Skriv tagg + Enter (t.ex. Biologi)"
-              />
-              <button type="button" id="btnAddProjectTag" class="btn btn-secondary btn-sm" title="Lägg till tagg">+</button>
+        <!-- Flik 2: Redigera vald punkt -->
+        <div id="inspectorPointPane" class="inspector-pane">
+          <div id="hotspotEditorEmpty" class="inspector-section inspector-empty-point hidden">
+            <p class="muted-note">
+              Ingen punkt är vald. Klicka på en punkt på bilden eller i listan till vänster – eller klicka direkt på bilden för att skapa en ny punkt!
+            </p>
+          </div>
+          <div class="inspector-section editor-panel hidden" id="hotspotEditor">
+            <div class="section-header">
+              <div class="label-with-help">
+                <h3>Redigera punkt</h3>
+                <button type="button" class="info-help-btn" data-help-key="pointOrder" aria-label="Om ordning och borttagning">i</button>
+              </div>
+              <div class="order-btns">
+                <button type="button" id="btnMoveUp" class="icon-btn" title="Flytta upp i listan" aria-label="Flytta upp">↑</button>
+                <button type="button" id="btnMoveDown" class="icon-btn" title="Flytta ner i listan" aria-label="Flytta ner">↓</button>
+                <button type="button" id="btnDeleteHotspot" class="icon-btn delete-point-btn" title="Ta bort punkt (Delete)" aria-label="Ta bort punkt">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="3 6 5 6 21 6"/>
+                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                    <path d="M10 11v6"/>
+                    <path d="M14 11v6"/>
+                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                  </svg>
+                </button>
+              </div>
             </div>
-            <datalist id="tagSuggestions"></datalist>
-          </div>
-          <label class="field-label" for="projectDescInput">Kort instruktion till eleverna (valfritt)</label>
-          <input
-            type="text"
-            id="projectDescInput"
-            class="input"
-            placeholder="T.ex. Klicka på punkterna för att lära dig ögats delar"
-          />
-        </div>
-
-        <!-- Lista över punkter -->
-        <div class="inspector-section">
-          <div class="section-header">
-            <h3>2. Punkter (<span id="hotspotCount">0</span>)</h3>
-            <button type="button" id="btnAddCenterHotspot" class="btn btn-ghost btn-xs" title="Lägg till en punkt i mitten">
-              + Lägg till
-            </button>
-          </div>
-          <ul id="hotspotList" class="hotspot-list"></ul>
-          <p id="hotspotListEmpty" class="muted-note">
-            Inga punkter ännu. Klicka direkt på bilden för att placera din första punkt!
-          </p>
-        </div>
-
-        <!-- Redigera vald punkt -->
-        <div class="inspector-section editor-panel hidden" id="hotspotEditor">
-          <div class="section-header">
-            <h3>Redigera punkt</h3>
-            <div class="order-btns">
-              <button type="button" id="btnMoveUp" class="icon-btn" title="Flytta upp i listan" aria-label="Flytta upp">↑</button>
-              <button type="button" id="btnMoveDown" class="icon-btn" title="Flytta ner i listan" aria-label="Flytta ner">↓</button>
-              <button type="button" id="btnDeleteHotspot" class="icon-btn danger" title="Ta bort punkt" aria-label="Ta bort punkt">🗑</button>
-            </div>
-          </div>
 
           <div class="field">
-            <label class="field-label" for="hsTitle">Rubrik</label>
+            <div class="label-with-help field-label-gap">
+              <label class="field-label" style="margin:0;" for="hsTitle">Rubrik</label>
+              <button type="button" class="info-help-btn" data-help-key="hsTitle" aria-label="Om rubrik">i</button>
+            </div>
             <input type="text" id="hsTitle" class="input" placeholder="T.ex. Hornhinnan" />
           </div>
 
           <div class="field">
-            <label class="field-label" for="hsBody">Informationstext</label>
+            <div class="label-with-help field-label-gap">
+              <label class="field-label" style="margin:0;" for="hsBody">Informationstext</label>
+              <button type="button" class="info-help-btn" data-help-key="hsBody" aria-label="Om informationstext">i</button>
+            </div>
             <textarea
               id="hsBody"
               class="textarea"
@@ -467,7 +528,10 @@
           <!-- Synlig bild-sektion i punkten -->
           <div class="field hs-image-box">
             <div class="field-label-row">
-              <label class="field-label" style="margin:0;">Bild i inforutan (t.ex. närbild)</label>
+              <span class="label-with-help">
+                <label class="field-label" style="margin:0;">Bild i inforutan (t.ex. närbild)</label>
+                <button type="button" class="info-help-btn" data-help-key="hsImage" aria-label="Om bild i inforutan">i</button>
+              </span>
               <button type="button" id="btnRemoveHsImage" class="btn btn-ghost btn-xs hidden">Ta bort</button>
             </div>
             <div class="extra-image-controls">
@@ -492,7 +556,10 @@
           <!-- Utseende -->
           <div class="field-row">
             <div class="field">
-              <label class="field-label" for="hsShape">Form på markören</label>
+              <div class="label-with-help field-label-gap">
+                <label class="field-label" style="margin:0;" for="hsShape">Form på markören</label>
+                <button type="button" class="info-help-btn" data-help-key="hsShape" aria-label="Om form på markören">i</button>
+              </div>
               <select id="hsShape" class="select">
                 <option value="circle">● Fylld cirkel (standard)</option>
                 <option value="ring">◯ Genomskinlig ring (täcker inte text)</option>
@@ -501,7 +568,10 @@
               </select>
             </div>
             <div class="field" id="hsMarkerTypeField">
-              <label class="field-label" for="hsMarkerType">Innehåll i cirkeln</label>
+              <div class="label-with-help field-label-gap">
+                <label class="field-label" style="margin:0;" for="hsMarkerType">Innehåll i cirkeln</label>
+                <button type="button" class="info-help-btn" data-help-key="hsMarkerType" aria-label="Om innehåll i cirkeln">i</button>
+              </div>
               <select id="hsMarkerType" class="select">
                 <option value="number">Siffra (1, 2, 3...)</option>
                 <option value="icon">Ikon</option>
@@ -509,13 +579,19 @@
               </select>
             </div>
             <div class="field" id="hsIconField">
-              <label class="field-label">Välj ikon</label>
+              <div class="label-with-help field-label-gap">
+                <label class="field-label" style="margin:0;">Välj ikon</label>
+                <button type="button" class="info-help-btn" data-help-key="hsIcon" aria-label="Om ikoner">i</button>
+              </div>
               <div class="icon-picker" id="iconPicker"></div>
             </div>
           </div>
 
           <div class="field" id="hsSizeField">
-            <label class="field-label">Storlek</label>
+            <div class="label-with-help field-label-gap">
+              <label class="field-label" style="margin:0;">Storlek</label>
+              <button type="button" class="info-help-btn" data-help-key="hsSize" aria-label="Om storlek">i</button>
+            </div>
             <div class="size-toggle-group" id="hsSizeGroup" role="group" aria-label="Storlek på markören">
               <button type="button" class="size-toggle-btn" data-size="sm">Liten</button>
               <button type="button" class="size-toggle-btn active" data-size="md">Normal</button>
@@ -524,19 +600,26 @@
           </div>
 
           <div class="field">
-            <label class="field-label">Färg på punkten</label>
+            <div class="label-with-help field-label-gap">
+              <label class="field-label" style="margin:0;">Färg på punkten</label>
+              <button type="button" class="info-help-btn" data-help-key="hsColor" aria-label="Om färg">i</button>
+            </div>
             <div class="color-picker-row" id="colorPicker"></div>
           </div>
 
           <label class="checkbox-row">
             <input type="checkbox" id="hsPulse" checked />
             <span>Mjuk pulserande ring runt punkten</span>
+            <button type="button" class="info-help-btn" data-help-key="hsPulse" aria-label="Om pulserande ring">i</button>
           </label>
 
           <!-- Pekpilar / Träd (1 eller flera pilar från samma punkt i 360°) -->
           <div class="field arrows-editor-box">
             <div class="field-label-row">
-              <label class="field-label" style="margin:0;">Pekpilar (träd från punkten)</label>
+              <span class="label-with-help">
+                <label class="field-label" style="margin:0;">Pekpilar (träd från punkten)</label>
+                <button type="button" class="info-help-btn" data-help-key="hsArrows" aria-label="Om pekpilar">i</button>
+              </span>
               <button type="button" id="btnAddArrow" class="btn btn-secondary btn-xs">
                 + Lägg till pil
               </button>
@@ -554,21 +637,53 @@
             <summary>Klickbar länk eller YouTube-video</summary>
             <div class="extra-fields">
               <div class="field">
-                <label class="field-label" for="hsYoutube">YouTube-länk (bäddas in i inforutan)</label>
+                <div class="label-with-help field-label-gap">
+                  <label class="field-label" style="margin:0;" for="hsYoutube">YouTube-länk (bäddas in i inforutan)</label>
+                  <button type="button" class="info-help-btn" data-help-key="hsYoutube" aria-label="Om YouTube-länk">i</button>
+                </div>
                 <input type="url" id="hsYoutube" class="input" placeholder="https://www.youtube.com/watch?v=..." />
               </div>
 
               <div class="field">
-                <label class="field-label" for="hsLinkUrl">Klickbar länk (valfri webbsida)</label>
+                <div class="label-with-help field-label-gap">
+                  <label class="field-label" style="margin:0;" for="hsLinkUrl">Klickbar länk (valfri webbsida)</label>
+                  <button type="button" class="info-help-btn" data-help-key="hsLinkUrl" aria-label="Om klickbar länk">i</button>
+                </div>
                 <input type="url" id="hsLinkUrl" class="input" placeholder="https://..." />
               </div>
 
               <div class="field">
-                <label class="field-label" for="hsLinkLabel">Text på länken</label>
+                <div class="label-with-help field-label-gap">
+                  <label class="field-label" style="margin:0;" for="hsLinkLabel">Text på länken</label>
+                  <button type="button" class="info-help-btn" data-help-key="hsLinkLabel" aria-label="Om text på länken">i</button>
+                </div>
                 <input type="text" id="hsLinkLabel" class="input" placeholder="T.ex. Läs mer här" />
               </div>
             </div>
           </details>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Faktapanel bredvid bilden i Elevläge (glider in dynamiskt utan att täcka bilden) -->
+      <aside class="fact-panel" id="factPanel" aria-label="Information om vald punkt" aria-hidden="true">
+        <div class="fact-panel-inner">
+          <div class="fact-panel-header">
+            <div class="info-modal-badge" id="factPanelBadge">1</div>
+            <h2 id="factPanelTitle" class="info-modal-title"></h2>
+            <button type="button" id="btnCloseFactPanel" class="icon-btn" title="Stäng faktaruta" aria-label="Stäng faktaruta">✕</button>
+          </div>
+          <div class="fact-panel-body">
+            <img id="factPanelImage" class="info-modal-image hidden" alt="" title="Klicka för att förstora bilden" />
+            <div id="factPanelVideo" class="info-modal-video hidden"></div>
+            <div id="factPanelText" class="info-modal-text"></div>
+            <a id="factPanelLink" class="info-modal-link hidden" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+          <div class="fact-panel-footer">
+            <button type="button" id="btnFactPrev" class="btn btn-ghost btn-sm">← Föregående</button>
+            <span id="factPanelStep" class="muted-small"></span>
+            <button type="button" id="btnFactNext" class="btn btn-primary btn-sm">Nästa →</button>
+          </div>
         </div>
       </aside>
     </main>
@@ -712,6 +827,15 @@
   <input type="file" id="fileBgInput" accept="image/*" class="hidden" />
   <input type="file" id="fileHsImageInput" accept="image/*" class="hidden" />
   <input type="file" id="fileJsonInput" accept="application/json,.json" class="hidden" />
+
+  <!-- Hjälpruta för inställningar (klickbart i-märke) -->
+  <div id="helpPopover" class="help-popover hidden" role="dialog" aria-label="Förklaring av inställning">
+    <div class="help-popover-header">
+      <strong id="helpPopoverTitle"></strong>
+      <button type="button" id="btnCloseHelpPopover" class="help-popover-close" aria-label="Stäng förklaring">✕</button>
+    </div>
+    <p id="helpPopoverBody" class="help-popover-body"></p>
+  </div>
 
   <!-- Toast-meddelande -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

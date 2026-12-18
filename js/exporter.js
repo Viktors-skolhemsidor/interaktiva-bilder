@@ -17,6 +17,7 @@ export function downloadStandaloneHtml(project) {
     description: project.description || '',
     backgroundImage: project.backgroundImage || '',
     showLabels: Boolean(project.showLabels),
+    showNavList: project.showNavList !== false,
     hotspots: (project.hotspots || []).map((hs, idx) => ({
       id: hs.id || `hs_${idx}`,
       x: Number(hs.x) || 50,
@@ -52,56 +53,126 @@ export function downloadStandaloneHtml(project) {
   <title>${safeTitle}</title>
   <style>
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: #f6f8fb;
       color: #0f172a;
-      min-height: 100vh;
       display: flex;
       flex-direction: column;
-      padding: 20px;
-      gap: 14px;
+      overflow: hidden;
+    }
+    .layout {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .nav-sidebar {
+      flex: 0 0 248px;
+      width: 248px;
+      background: #fff;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+      transition: flex-basis .22s ease, width .22s ease;
+    }
+    .nav-sidebar.hidden { display: none; }
+    .nav-sidebar.collapsed { flex: 0 0 44px; width: 44px; }
+    .nav-head {
+      padding: 12px 12px 12px 14px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #fafcff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .nav-head h2 { margin: 0; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+    .nav-toggle {
+      width: 28px; height: 28px; border-radius: 7px; border: 1px solid #e2e8f0;
+      background: #fff; color: #475569; font-weight: 700; cursor: pointer;
+    }
+    .nav-toggle:hover { background: #f1f5f9; color: #0f172a; }
+    .nav-sidebar.collapsed .nav-head { padding: 10px 6px; justify-content: center; border-bottom: none; }
+    .nav-sidebar.collapsed .nav-head h2,
+    .nav-sidebar.collapsed .nav-body { display: none; }
+    .nav-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+    .nav-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 9px; padding: 8px 10px;
+      border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; cursor: pointer;
+      transition: background .14s, border-color .14s, box-shadow .14s;
+    }
+    .nav-item:hover, .nav-item.is-hovered {
+      background: #f1f6ff; border-color: color-mix(in srgb, var(--ic, #2563eb) 60%, #e2e8f0);
+      box-shadow: 0 2px 8px rgba(37,99,235,.12);
+    }
+    .nav-item.active {
+      background: #eff6ff; border-color: #2563eb; box-shadow: 0 2px 8px rgba(37,99,235,.14);
+    }
+    .nav-dot {
+      width: 24px; height: 24px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .nav-title {
+      flex: 1; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .nav-check { font-size: 12px; font-weight: 800; color: #059669; opacity: .78; flex-shrink: 0; }
+    .stage-col {
+      flex: 1 1 0;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 20px;
+      gap: 12px;
+      overflow: hidden;
     }
     .header {
-      max-width: 1120px;
       width: 100%;
-      margin: 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
       flex-wrap: wrap;
     }
-    h1 { margin: 0; font-size: 24px; }
-    .desc { margin: 4px 0 0; color: #475569; font-size: 15px; }
+    h1 { margin: 0; font-size: 22px; }
+    .desc { margin: 4px 0 0; color: #475569; font-size: 14.5px; }
     .pill {
       display: inline-flex; align-items: center; gap: 8px;
       background: #fff; border: 1px solid #e2e8f0; border-radius: 999px;
-      padding: 7px 14px; font-size: 13.5px; font-weight: 600; color: #475569;
+      padding: 7px 14px; font-size: 13px; font-weight: 600; color: #475569;
     }
     .pill.done { background: #ecfdf5; border-color: #a7f3d0; color: #059669; }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: #2563eb; }
     .pill.done .dot { background: #059669; }
     .stage-card {
-      max-width: 1120px; width: 100%; margin: 0 auto; flex: 1; position: relative; overflow: hidden;
-      background: #fff; border: 1px solid #e2e8f0; border-radius: 16px;
+      width: 100%; flex: 1; min-height: 0; position: relative; overflow: hidden;
+      background: #fff; border: 2px solid #e2e8f0; border-radius: 16px;
       padding: 18px; display: flex; align-items: center; justify-content: center;
       box-shadow: 0 2px 8px rgba(15,23,42,.05); touch-action: none;
     }
     .stage-card.can-pan { cursor: grab; }
     .stage-card.is-panning { cursor: grabbing; }
     .frame {
-      position: relative; display: inline-block; max-width: 100%; line-height: 0;
+      position: relative; display: inline-block; max-width: 100%; max-height: 100%; line-height: 0;
       transform: translate(var(--px, 0px), var(--py, 0px)) scale(var(--z, 1));
       transform-origin: center center; transition: transform .12s ease-out;
     }
     .stage-card.is-panning .frame { transition: none; }
     .bg-img {
-      display: block; max-width: 100%; max-height: 75vh; width: auto; height: auto;
+      display: block; max-width: 100%; max-height: calc(100vh - 175px); width: auto; height: auto;
       border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.08); user-select: none;
     }
     .arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 3; }
+    .arrows g { transition: filter .18s ease, opacity .18s ease; }
+    .frame.has-open-fact .arrows g:not(.active-fact):not(.is-hovered) { opacity: .3; }
+    .arrows g.is-hovered { opacity: 1; filter: drop-shadow(0 0 5px rgba(15,23,42,.35)); }
+    .arrows g.active-fact { opacity: 1; filter: drop-shadow(0 0 7px rgba(15,23,42,.45)); }
     .layer { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
     .pin {
       position: absolute; transform: translate(-50%, -50%) scale(var(--ps, 1));
@@ -109,9 +180,28 @@ export function downloadStandaloneHtml(project) {
       background: var(--c, #2563eb); color: #fff; font-weight: 700; font-size: 14px;
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 4px 14px rgba(15,23,42,.28); cursor: pointer; pointer-events: auto;
-      transition: transform .15s; padding: 0;
+      transition: transform .16s, box-shadow .16s, opacity .18s, filter .18s; padding: 0; z-index: 5;
     }
-    .pin:hover { transform: translate(-50%, -50%) scale(calc(var(--ps, 1) * 1.14)); z-index: 10; }
+    .frame.has-open-fact .pin:not(.active-fact):not(.is-hovered) { opacity: .4; filter: saturate(.65); }
+    .frame.has-open-fact .pin:not(.active-fact)::after { animation: none; opacity: 0; }
+    .pin:hover, .pin.is-hovered {
+      opacity: 1; filter: none;
+      transform: translate(-50%, -50%) scale(calc(var(--ps, 1) * 1.1));
+      box-shadow: 0 6px 18px rgba(15,23,42,.28);
+      outline: 2.5px dashed var(--c, #2563eb); outline-offset: 4px;
+      z-index: 28;
+    }
+    .pin.active-fact {
+      opacity: 1; filter: none; outline: none;
+      transform: translate(-50%, -50%) scale(calc(var(--ps, 1) * 1.16));
+      box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--c, #2563eb), 0 10px 26px rgba(15,23,42,.34);
+      z-index: 24;
+    }
+    .pin.active-fact:not(.shape-box)::after {
+      content: ""; position: absolute; inset: -6px; border-radius: 50%;
+      border: 2.5px solid var(--c, #2563eb); animation: pulseActive 1.8s infinite; pointer-events: none; z-index: -1;
+    }
+    .pin.shape-label.active-fact::after { border-radius: 999px; }
     .pin.size-sm { width: 26px; height: 26px; font-size: 11.5px; border-width: 2.5px; }
     .pin.size-lg { width: 46px; height: 46px; font-size: 16.5px; border-width: 3.5px; }
     .pin.shape-ring {
@@ -120,12 +210,31 @@ export function downloadStandaloneHtml(project) {
     }
     .pin.shape-ring.size-sm { width: 34px; height: 34px; }
     .pin.shape-ring.size-lg { width: 64px; height: 64px; }
+    .pin.shape-ring:hover, .pin.shape-ring.is-hovered {
+      background: color-mix(in srgb, var(--c, #2563eb) 14%, transparent);
+      box-shadow: 0 0 0 2px #fff, 0 5px 14px rgba(15,23,42,.24);
+      outline: 2.5px dashed var(--c, #2563eb); outline-offset: 4px;
+    }
+    .pin.shape-ring.active-fact {
+      background: color-mix(in srgb, var(--c, #2563eb) 18%, transparent); outline: none;
+      box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--c, #2563eb), 0 8px 22px rgba(15,23,42,.3);
+    }
     .pin.shape-box {
       width: auto; height: auto; border-radius: 10px; border: 2.5px solid var(--c, #2563eb);
       background: color-mix(in srgb, var(--c, #2563eb) 22%, transparent);
       transform: translate(-50%, -50%); color: transparent;
     }
-    .pin.shape-box:hover { transform: translate(-50%, -50%); background: color-mix(in srgb, var(--c, #2563eb) 34%, transparent); }
+    .pin.shape-box:hover, .pin.shape-box.is-hovered {
+      transform: translate(-50%, -50%);
+      background: color-mix(in srgb, var(--c, #2563eb) 32%, transparent);
+      box-shadow: 0 0 0 2px #fff, 0 5px 16px rgba(15,23,42,.2);
+      outline: 2.5px dashed var(--c, #2563eb); outline-offset: 3px;
+    }
+    .pin.shape-box.active-fact {
+      transform: translate(-50%, -50%); outline: none;
+      background: color-mix(in srgb, var(--c, #2563eb) 30%, transparent);
+      box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--c, #2563eb), 0 8px 22px rgba(15,23,42,.28);
+    }
     .pin.shape-label {
       width: auto; height: auto; min-height: 32px; padding: 4px 11px 4px 5px; border-radius: 999px;
       font-size: 13px; gap: 7px; white-space: nowrap;
@@ -133,7 +242,7 @@ export function downloadStandaloneHtml(project) {
     .cbadge {
       position: absolute; top: -8px; left: -8px; min-width: 20px; height: 20px; padding: 0 4px;
       border-radius: 999px; background: var(--c, #2563eb); color: #fff; font-size: 11px; font-weight: 800;
-      border: 2px solid #fff; display: inline-flex; align-items: center; justify-content: center; pointer-events: none;
+      border: 2px solid #fff; display: inline-flex; align-items: center; justify-content: center; pointer-events: none; z-index: 2;
     }
     .lnum {
       width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.24); color: #fff;
@@ -151,19 +260,26 @@ export function downloadStandaloneHtml(project) {
     .zbtn:hover { background: #f1f5f9; }
     .pin.pulse::after {
       content: ""; position: absolute; inset: -4px; border-radius: 50%;
-      border: 2.5px solid var(--c, #2563eb); animation: pulse 2.1s infinite; pointer-events: none;
+      border: 2.5px solid var(--c, #2563eb); animation: pulse 2.1s infinite; pointer-events: none; z-index: -1;
     }
-    .pin.visited::before {
-      content: "✓"; position: absolute; top: -5px; right: -5px;
-      width: 17px; height: 17px; border-radius: 50%; background: #059669; color: #fff;
-      font-size: 10px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff;
+    .pin.shape-box.pulse::after {
+      inset: -2px; border-radius: 12px; border: none; animation: pulseBox 2.1s infinite;
+    }
+    .pin.shape-box.active-fact::after {
+      content: ""; position: absolute; inset: -4px; border-radius: 14px; border: none;
+      animation: pulseBoxActive 1.8s infinite; pointer-events: none; z-index: -1;
     }
     @keyframes pulse { 0% { transform: scale(1); opacity: .75; } 75%,100% { transform: scale(1.75); opacity: 0; } }
+    @keyframes pulseActive { 0% { transform: scale(1); opacity: .85; } 80%,100% { transform: scale(1.65); opacity: 0; } }
+    @keyframes pulseBox { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c, #2563eb) 68%, transparent); opacity: .9; } 75%,100% { box-shadow: 0 0 0 13px color-mix(in srgb, var(--c, #2563eb) 0%, transparent); opacity: 0; } }
+    @keyframes pulseBoxActive { 0% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c, #2563eb) 78%, transparent); opacity: .95; } 80%,100% { box-shadow: 0 0 0 16px color-mix(in srgb, var(--c, #2563eb) 0%, transparent); opacity: 0; } }
     .tag {
       position: absolute; top: calc(100% + 7px); left: 50%; transform: translateX(-50%);
       background: rgba(15,23,42,.88); color: #fff; font-size: 12px; font-weight: 600;
       padding: 4px 9px; border-radius: 6px; white-space: nowrap; pointer-events: none; line-height: 1.3;
     }
+    .tag.hover-tip { opacity: 0; transform: translateX(-50%) translateY(-2px); transition: opacity .14s, transform .14s; z-index: 32; }
+    .pin.is-hovered .tag.hover-tip, .pin:hover .tag.hover-tip { opacity: 1; transform: translateX(-50%) translateY(0); }
     .nav { display: flex; justify-content: center; align-items: center; gap: 14px; }
     .btn {
       border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 8px;
@@ -172,23 +288,27 @@ export function downloadStandaloneHtml(project) {
     .btn:hover { background: #f1f5f9; }
     .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
     .btn.primary:hover { background: #1d4ed8; }
-    .backdrop {
-      position: fixed; inset: 0; background: rgba(15,23,42,.48); backdrop-filter: blur(3px);
-      display: none; align-items: center; justify-content: center; padding: 20px; z-index: 50;
+    .fact-panel {
+      flex: 0 0 0; width: 0; opacity: 0; background: #fff; border-left: 0 solid #e2e8f0;
+      overflow: hidden; pointer-events: none; min-height: 0;
+      transition: flex-basis .24s cubic-bezier(.22,1,.36,1), width .24s cubic-bezier(.22,1,.36,1), opacity .18s ease;
     }
-    .backdrop.open { display: flex; }
-    .modal {
-      width: 100%; max-width: 540px; max-height: 88vh; background: #fff; border-radius: 16px;
-      overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(15,23,42,.22);
+    .fact-panel.open {
+      flex: 0 0 clamp(320px, 34vw, 430px); width: clamp(320px, 34vw, 430px);
+      opacity: 1; border-left-width: 1px; pointer-events: auto;
+      box-shadow: -6px 0 24px rgba(15,23,42,.06);
     }
-    .m-head { padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; gap: 12px; }
+    .fact-inner {
+      width: clamp(320px, 34vw, 430px); height: 100%; display: flex; flex-direction: column; min-height: 0;
+    }
+    .m-head { padding: 16px 18px; border-bottom: 1px solid #e2e8f0; background: #fafcff; display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
     .badge {
       width: 32px; height: 32px; border-radius: 50%; color: #fff; font-weight: 700;
       display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .m-title { margin: 0; font-size: 18px; flex: 1; }
     .close { border: none; background: transparent; font-size: 18px; cursor: pointer; color: #64748b; }
-    .m-body { padding: 20px; overflow-y: auto; }
+    .m-body { flex: 1; min-height: 0; padding: 18px 20px; overflow-y: auto; }
     .m-img { width: 100%; max-height: 280px; object-fit: contain; border-radius: 10px; margin-bottom: 14px; background: #f1f5f9; cursor: zoom-in; }
     .lightbox {
       position: fixed; inset: 0; background: rgba(15,23,42,.86); display: none;
@@ -203,72 +323,137 @@ export function downloadStandaloneHtml(project) {
       display: inline-block; margin-top: 16px; padding: 9px 14px; border-radius: 8px;
       background: #eff6ff; color: #2563eb; font-weight: 600; text-decoration: none;
     }
-    .m-foot { padding: 12px 20px; border-top: 1px solid #e2e8f0; background: #fafcff; display: flex; justify-content: space-between; align-items: center; }
+    .m-foot { padding: 12px 18px; border-top: 1px solid #e2e8f0; background: #fafcff; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+    @media (max-width: 960px) {
+      html, body { height: auto; overflow: auto; }
+      .layout { flex-direction: column; overflow: visible; }
+      .nav-sidebar, .nav-sidebar.collapsed { flex: none; width: 100%; border-right: none; border-bottom: 1px solid #e2e8f0; }
+      .nav-sidebar.collapsed .nav-head { padding: 10px 14px; justify-content: space-between; }
+      .nav-sidebar.collapsed .nav-head h2 { display: block; }
+      .nav-body { max-height: 200px; }
+      .bg-img { max-height: 62vh; }
+      .fact-panel { flex: none; width: 100%; max-height: 0; border-left: none; border-top: 0 solid #e2e8f0; }
+      .fact-panel.open { flex: none; width: 100%; max-height: 85vh; border-left-width: 0; border-top-width: 1px; }
+      .fact-inner { width: 100%; height: auto; max-height: 85vh; }
+    }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div>
-      <h1>${safeTitle}</h1>
-      ${safeDesc ? `<p class="desc">${safeDesc}</p>` : ''}
-    </div>
-    <div class="pill" id="pill"><span class="dot"></span><span id="prog"></span></div>
-  </div>
-  <div class="stage-card" id="stageCard">
-    <div class="frame" id="frame">
-      <img id="bg" class="bg-img" alt="${safeTitle}" draggable="false" />
-      <svg id="arrows" class="arrows" aria-hidden="true"></svg>
-      <div id="layer" class="layer"></div>
-    </div>
-    <div class="zoom-bar">
-      <button class="zbtn" id="zOut" title="Zooma ut">−</button>
-      <button class="zbtn" id="zReset" style="font-size:12px;color:#475569;">100%</button>
-      <button class="zbtn" id="zIn" title="Zooma in">+</button>
-    </div>
-  </div>
-  <div class="nav">
-    <button class="btn" id="prev">← Föregående</button>
-    <span id="counter" style="font-size:13.5px;color:#475569;">Klicka på en punkt i bilden</span>
-    <button class="btn" id="next">Nästa →</button>
-  </div>
-  <div class="backdrop" id="backdrop">
-    <div class="modal">
-      <div class="m-head">
-        <div class="badge" id="mBadge"></div>
-        <h2 class="m-title" id="mTitle"></h2>
-        <button class="close" id="mClose" aria-label="Stäng">✕</button>
+  <div class="layout">
+    <aside class="nav-sidebar" id="navSidebar">
+      <div class="nav-head">
+        <h2>Punkter (<span id="navCount">0</span>)</h2>
+        <button class="nav-toggle" id="navToggle" title="Fäll ihop punktlista" aria-label="Fäll ihop punktlista">«</button>
       </div>
-      <div class="m-body">
-        <img id="mImg" class="m-img" style="display:none" alt="" />
-        <div id="mVid" class="m-video" style="display:none"></div>
-        <div id="mText" class="m-text"></div>
-        <a id="mLink" class="m-link" style="display:none" target="_blank" rel="noopener noreferrer"></a>
+      <div class="nav-body">
+        <ul class="nav-list" id="navList"></ul>
       </div>
-      <div class="m-foot">
-        <button class="btn" id="mPrev">← Föregående</button>
-        <span id="mStep" style="font-size:12.5px;color:#64748b;"></span>
-        <button class="btn primary" id="mNext">Nästa →</button>
+    </aside>
+    <div class="stage-col">
+      <div class="header">
+        <div>
+          <h1>${safeTitle}</h1>
+          ${safeDesc ? `<p class="desc">${safeDesc}</p>` : ''}
+        </div>
+        <div class="pill" id="pill"><span class="dot"></span><span id="prog"></span></div>
+      </div>
+      <div class="stage-card" id="stageCard">
+        <div class="frame" id="frame">
+          <img id="bg" class="bg-img" alt="${safeTitle}" draggable="false" />
+          <svg id="arrows" class="arrows" aria-hidden="true"></svg>
+          <div id="layer" class="layer"></div>
+        </div>
+        <div class="zoom-bar">
+          <button class="zbtn" id="zOut" title="Zooma ut">−</button>
+          <button class="zbtn" id="zReset" style="font-size:12px;color:#475569;">100%</button>
+          <button class="zbtn" id="zIn" title="Zooma in">+</button>
+        </div>
+      </div>
+      <div class="nav">
+        <button class="btn" id="prev">← Föregående</button>
+        <span id="counter" style="font-size:13.5px;color:#475569;">Klicka på en punkt i bilden</span>
+        <button class="btn" id="next">Nästa →</button>
       </div>
     </div>
+    <aside class="fact-panel" id="factPanel" aria-hidden="true">
+      <div class="fact-inner">
+        <div class="m-head">
+          <div class="badge" id="mBadge"></div>
+          <h2 class="m-title" id="mTitle"></h2>
+          <button class="close" id="mClose" aria-label="Stäng">✕</button>
+        </div>
+        <div class="m-body">
+          <img id="mImg" class="m-img" style="display:none" alt="" />
+          <div id="mVid" class="m-video" style="display:none"></div>
+          <div id="mText" class="m-text"></div>
+          <a id="mLink" class="m-link" style="display:none" target="_blank" rel="noopener noreferrer"></a>
+        </div>
+        <div class="m-foot">
+          <button class="btn" id="mPrev">← Föregående</button>
+          <span id="mStep" style="font-size:12.5px;color:#64748b;"></span>
+          <button class="btn primary" id="mNext">Nästa →</button>
+        </div>
+      </div>
+    </aside>
   </div>
   <div class="lightbox" id="lightbox"><img id="lbImg" alt="" /></div>
   <script>
     const DATA = ${serialized};
     const visited = new Set();
     let currentIdx = -1;
+    let hoveredId = null;
+    let navCollapsed = false;
     let zoom = 1, panX = 0, panY = 0;
     const bg = document.getElementById('bg');
     const frame = document.getElementById('frame');
     const stageCard = document.getElementById('stageCard');
     const arrowsSvg = document.getElementById('arrows');
     const layer = document.getElementById('layer');
+    const navSidebar = document.getElementById('navSidebar');
+    const navToggle = document.getElementById('navToggle');
+    const navList = document.getElementById('navList');
+    const navCount = document.getElementById('navCount');
     const pill = document.getElementById('pill');
     const prog = document.getElementById('prog');
     const counter = document.getElementById('counter');
-    const backdrop = document.getElementById('backdrop');
+    const factPanel = document.getElementById('factPanel');
     const lightbox = document.getElementById('lightbox');
 
     bg.src = DATA.backgroundImage;
+
+    function updateNavVisibility() {
+      const show = DATA.showNavList !== false && DATA.hotspots.length > 0;
+      navSidebar.classList.toggle('hidden', !show);
+      navSidebar.classList.toggle('collapsed', navCollapsed);
+      navToggle.textContent = navCollapsed ? '»' : '«';
+      navToggle.title = navCollapsed ? 'Visa punktlista' : 'Fäll ihop punktlista';
+    }
+    navToggle.onclick = () => {
+      navCollapsed = !navCollapsed;
+      updateNavVisibility();
+      setTimeout(renderArrows, 240);
+    };
+
+    function applyHover() {
+      layer.querySelectorAll('.pin').forEach((el) => el.classList.toggle('is-hovered', Boolean(hoveredId && el.dataset.id === hoveredId)));
+      arrowsSvg.querySelectorAll('g[data-id]').forEach((g) => g.classList.toggle('is-hovered', Boolean(hoveredId && g.getAttribute('data-id') === hoveredId)));
+      navList.querySelectorAll('.nav-item').forEach((li) => li.classList.toggle('is-hovered', Boolean(hoveredId && li.dataset.id === hoveredId)));
+    }
+    function setHover(id, src) {
+      if (hoveredId === id) return;
+      hoveredId = id;
+      applyHover();
+      if (src === 'stage' && id && !navCollapsed) {
+        const li = navList.querySelector('.nav-item[data-id="' + CSS.escape(id) + '"]');
+        if (li) li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
+    function clearHover(id) {
+      if (id && hoveredId !== id) return;
+      if (!hoveredId) return;
+      hoveredId = null;
+      applyHover();
+    }
 
     function applyZoom() {
       if (zoom <= 1.001) { zoom = 1; panX = 0; panY = 0; }
@@ -334,6 +519,7 @@ export function downloadStandaloneHtml(project) {
       arrowsSvg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
       const ps = Math.round((1 / Math.pow(zoom, 0.72)) * 1000) / 1000;
       const ns = 'http://www.w3.org/2000/svg';
+      const activeId = currentIdx >= 0 ? DATA.hotspots[currentIdx]?.id : null;
       DATA.hotspots.forEach((hs, i) => {
         if (!hs.arrows || !hs.arrows.length) return;
         const x1 = (hs.x / 100) * w, y1 = (hs.y / 100) * h;
@@ -345,27 +531,71 @@ export function downloadStandaloneHtml(project) {
           const ex = x2 - Math.cos(a) * hl * 0.72, ey = y2 - Math.sin(a) * hl * 0.72;
           const pts = x2.toFixed(1)+','+y2.toFixed(1)+' '+(x2-hl*Math.cos(a)+hw*Math.sin(a)).toFixed(1)+','+(y2-hl*Math.sin(a)-hw*Math.cos(a)).toFixed(1)+' '+(x2-hl*Math.cos(a)-hw*Math.sin(a)).toFixed(1)+','+(y2-hl*Math.sin(a)+hw*Math.cos(a)).toFixed(1);
           const g = document.createElementNS(ns, 'g');
+          g.setAttribute('data-id', hs.id);
+          if (hoveredId === hs.id) g.classList.add('is-hovered');
+          if (activeId === hs.id) g.classList.add('active-fact');
           const mk = (tag, attrs) => { const el = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k,v]) => el.setAttribute(k, v)); return el; };
           const hit = mk('line', { x1, y1, x2, y2, stroke: 'transparent', 'stroke-width': 18, style: 'cursor:pointer;pointer-events:stroke;' });
           const halo = mk('line', { x1, y1, x2: ex, y2: ey, stroke: 'rgba(255,255,255,.92)', 'stroke-width': (7.5*ps).toFixed(1), 'stroke-linecap': 'round' });
           const main = mk('line', { x1, y1, x2: ex, y2: ey, stroke: hs.color, 'stroke-width': (3.5*ps).toFixed(1), 'stroke-linecap': 'round' });
           const hh = mk('polygon', { points: pts, fill: 'rgba(255,255,255,.94)', stroke: 'rgba(255,255,255,.94)', 'stroke-width': 3, 'stroke-linejoin': 'round' });
           const hf = mk('polygon', { points: pts, fill: hs.color, style: 'cursor:pointer;pointer-events:auto;' });
-          hit.onclick = () => openModal(i);
-          hf.onclick = () => openModal(i);
+          hit.onclick = () => openPanel(i);
+          hf.onclick = () => openPanel(i);
+          hit.onpointerenter = () => setHover(hs.id, 'stage');
+          hit.onpointerleave = () => clearHover(hs.id);
+          hf.onpointerenter = () => setHover(hs.id, 'stage');
+          hf.onpointerleave = () => clearHover(hs.id);
           g.append(hit, halo, hh, main, hf);
           arrowsSvg.appendChild(g);
         });
       });
     }
 
+    function renderNavList() {
+      navCount.textContent = String(DATA.hotspots.length);
+      updateNavVisibility();
+      navList.innerHTML = '';
+      DATA.hotspots.forEach((hs, i) => {
+        const li = document.createElement('li');
+        li.className = 'nav-item' + (currentIdx === i ? ' active' : '') + (hoveredId === hs.id ? ' is-hovered' : '');
+        li.dataset.id = hs.id;
+        li.style.setProperty('--ic', hs.color || '#2563eb');
+        const dot = document.createElement('span');
+        dot.className = 'nav-dot';
+        dot.style.background = hs.color || '#2563eb';
+        dot.textContent = pinText(hs, i);
+        const title = document.createElement('span');
+        title.className = 'nav-title';
+        title.textContent = hs.title || ('Punkt ' + (i + 1));
+        li.append(dot, title);
+        if (visited.has(hs.id)) {
+          const chk = document.createElement('span');
+          chk.className = 'nav-check';
+          chk.textContent = '✓';
+          li.appendChild(chk);
+        }
+        li.onpointerenter = () => setHover(hs.id, 'list');
+        li.onpointerleave = () => clearHover(hs.id);
+        li.onclick = () => openPanel(i);
+        navList.appendChild(li);
+      });
+    }
+
     function render() {
       layer.innerHTML = '';
+      const activeId = currentIdx >= 0 ? DATA.hotspots[currentIdx]?.id : null;
+      frame.classList.toggle('has-open-fact', Boolean(activeId));
       DATA.hotspots.forEach((hs, i) => {
         const shape = hs.shape || 'circle';
         const size = hs.size || 'md';
         const b = document.createElement('button');
-        b.className = 'pin shape-' + shape + ' size-' + size + (hs.pulse && shape !== 'box' ? ' pulse' : '') + (visited.has(hs.id) ? ' visited' : '');
+        b.className = 'pin shape-' + shape + ' size-' + size +
+          (hs.pulse ? ' pulse' : '') +
+          (visited.has(hs.id) ? ' visited' : '') +
+          (activeId === hs.id ? ' active-fact' : '') +
+          (hoveredId === hs.id ? ' is-hovered' : '');
+        b.dataset.id = hs.id;
         b.style.left = hs.x + '%';
         b.style.top = hs.y + '%';
         b.style.setProperty('--c', hs.color);
@@ -380,33 +610,39 @@ export function downloadStandaloneHtml(project) {
         } else {
           b.textContent = pinText(hs, i);
         }
-        if (DATA.showLabels && hs.title && shape !== 'label') {
+        if (hs.title && shape !== 'label') {
           const t = document.createElement('span');
-          t.className = 'tag';
+          t.className = DATA.showLabels ? 'tag' : 'tag hover-tip';
           t.textContent = hs.title;
           b.appendChild(t);
         }
-        b.addEventListener('click', () => openModal(i));
+        b.addEventListener('pointerenter', () => setHover(hs.id, 'stage'));
+        b.addEventListener('pointerleave', () => clearHover(hs.id));
+        b.addEventListener('click', () => openPanel(i));
         layer.appendChild(b);
       });
       const total = DATA.hotspots.length;
       prog.textContent = visited.size + ' av ' + total + ' punkter utforskade';
       pill.classList.toggle('done', total > 0 && visited.size === total);
+      renderNavList();
       renderArrows();
     }
     bg.addEventListener('load', renderArrows);
     window.addEventListener('resize', renderArrows);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(renderArrows).observe(bg);
+    }
 
-    function openModal(i) {
+    function openPanel(i) {
       if (!DATA.hotspots.length) return;
+      const wasOpen = factPanel.classList.contains('open');
       currentIdx = (i + DATA.hotspots.length) % DATA.hotspots.length;
       const hs = DATA.hotspots[currentIdx];
       visited.add(hs.id);
-      render();
       document.getElementById('mBadge').style.background = hs.color;
       document.getElementById('mBadge').textContent = pinText(hs, currentIdx);
       document.getElementById('mTitle').textContent = hs.title;
-      document.getElementById('mText').textContent = hs.body;
+      document.getElementById('mText').textContent = hs.body || 'Ingen text inlagd ännu.';
       const img = document.getElementById('mImg');
       if (hs.image) { img.src = hs.image; img.style.display = 'block'; } else { img.style.display = 'none'; }
       const vid = document.getElementById('mVid');
@@ -422,25 +658,40 @@ export function downloadStandaloneHtml(project) {
       } else { link.style.display = 'none'; }
       document.getElementById('mStep').textContent = (currentIdx + 1) + ' / ' + DATA.hotspots.length;
       counter.textContent = 'Punkt ' + (currentIdx + 1) + ' av ' + DATA.hotspots.length + ': ' + hs.title;
-      backdrop.classList.add('open');
+      factPanel.classList.add('open');
+      factPanel.setAttribute('aria-hidden', 'false');
+      render();
+      if (!wasOpen) setTimeout(renderArrows, 260);
+      if (window.innerWidth <= 960) factPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
-    function closeModal() {
-      backdrop.classList.remove('open');
+    function closePanel() {
+      const wasOpen = factPanel.classList.contains('open');
+      factPanel.classList.remove('open');
+      factPanel.setAttribute('aria-hidden', 'true');
       document.getElementById('mVid').innerHTML = '';
+      currentIdx = -1;
+      counter.textContent = 'Klicka på en punkt i bilden';
+      if (wasOpen) {
+        render();
+        setTimeout(renderArrows, 260);
+      }
     }
 
-    document.getElementById('mClose').onclick = closeModal;
-    backdrop.onclick = (e) => { if (e.target === backdrop) closeModal(); };
-    document.getElementById('mPrev').onclick = () => openModal(currentIdx - 1);
-    document.getElementById('mNext').onclick = () => openModal(currentIdx + 1);
-    document.getElementById('prev').onclick = () => openModal(currentIdx < 0 ? 0 : currentIdx - 1);
-    document.getElementById('next').onclick = () => openModal(currentIdx < 0 ? 0 : currentIdx + 1);
+    document.getElementById('mClose').onclick = closePanel;
+    document.getElementById('mPrev').onclick = () => openPanel(currentIdx - 1);
+    document.getElementById('mNext').onclick = () => openPanel(currentIdx + 1);
+    document.getElementById('prev').onclick = () => openPanel(currentIdx < 0 ? 0 : currentIdx - 1);
+    document.getElementById('next').onclick = () => openPanel(currentIdx < 0 ? 0 : currentIdx + 1);
     document.addEventListener('keydown', (e) => {
-      if (!backdrop.classList.contains('open')) return;
-      if (e.key === 'Escape') closeModal();
-      if (e.key === 'ArrowLeft') openModal(currentIdx - 1);
-      if (e.key === 'ArrowRight') openModal(currentIdx + 1);
+      if (lightbox.classList.contains('open')) {
+        if (e.key === 'Escape') lightbox.classList.remove('open');
+        return;
+      }
+      if (!factPanel.classList.contains('open')) return;
+      if (e.key === 'Escape') closePanel();
+      if (e.key === 'ArrowLeft') openPanel(currentIdx - 1);
+      if (e.key === 'ArrowRight') openPanel(currentIdx + 1);
     });
 
     render();
