@@ -258,6 +258,16 @@
       </div>
     </section>
 
+    <!-- Ljusgul banderoll för osparade ändringar i redigeraren -->
+    <div id="unsavedBanner" class="unsaved-banner hidden" role="status" aria-live="polite">
+      <span class="unsaved-banner-text">
+        ● Du har ändringar som inte är sparade i ditt bibliotek ännu – klicka på <strong>Spara</strong> när du vill spara.
+      </span>
+      <button type="button" id="btnBannerSave" class="btn btn-success btn-xs">
+        Spara nu
+      </button>
+    </div>
+
     <!-- Huvudyta (Redigerare & Elevläge) -->
     <main class="workspace" id="workspace">
       <!-- Bildyta (vänster/mitten) -->
@@ -319,6 +329,9 @@
                 />
                 <button type="submit" class="btn btn-secondary">Hämta bild</button>
               </form>
+              <p class="gdpr-note">
+                Tänk på upphovsrätt och GDPR – ladda inte upp foton på elever eller personuppgifter.
+              </p>
             </div>
           </div>
 
@@ -370,6 +383,9 @@
             <button type="submit" class="btn btn-secondary btn-sm">Hämta</button>
           </form>
           <p class="bg-drop-hint">Du kan även släppa en bildfil direkt på bildytan eller klistra in med ⌘V.</p>
+          <p class="gdpr-note-inline">
+            Tänk på upphovsrätt och GDPR – ladda inte upp foton på elever eller personuppgifter.
+          </p>
           <div class="size-meter" id="sizeMeter" title="Projektets ungefärliga storlek (Firebases gratisplan har gräns på 950 KB per projekt)">
             <div class="size-meter-row">
               <span id="sizeMeterText">Storlek: 0 KB / 950 KB</span>

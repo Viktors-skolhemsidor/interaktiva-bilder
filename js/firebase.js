@@ -254,6 +254,42 @@ export async function signOutTeacher() {
   await authMod.signOut(auth);
 }
 
+/**
+ * Låter en inloggad lärare byta sitt eget lösenord (kräver nuvarande lösenord som bekräftelse).
+ */
+export async function changeTeacherPassword(currentPassword, newPassword) {
+  if (!currentPassword) {
+    throw new Error('Skriv in ditt nuvarande lösenord.');
+  }
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('Det nya lösenordet måste vara minst 6 tecken långt.');
+  }
+
+  const { auth, authMod } = await getFirebaseClients();
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Du måste vara inloggad för att byta lösenord.');
+  }
+
+  try {
+    const cred = authMod.EmailAuthProvider.credential(user.email, currentPassword);
+    await authMod.reauthenticateWithCredential(user, cred);
+    await authMod.updatePassword(user, newPassword);
+  } catch (err) {
+    const code = err?.code || '';
+    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+      throw new Error('Nuvarande lösenord stämmer inte.');
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('Det nya lösenordet är för svagt (välj minst 6 tecken).');
+    }
+    if (code === 'auth/too-many-requests') {
+      throw new Error('För många försök just nu. Vänta en stund och prova igen.');
+    }
+    throw new Error(`Kunde inte byta lösenord (${code || err.message}).`);
+  }
+}
+
 /* ---------- Favoriter (Låna kollegors bilder till Mitt material) ---------- */
 
 export async function saveUserFavorites(favoritesList) {

@@ -80,7 +80,7 @@ export function downloadStandaloneHtml(project) {
       max-width: 1120px; width: 100%; margin: 0 auto; flex: 1; position: relative; overflow: hidden;
       background: #fff; border: 1px solid #e2e8f0; border-radius: 16px;
       padding: 18px; display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 2px 8px rgba(15,23,42,.05);
+      box-shadow: 0 2px 8px rgba(15,23,42,.05); touch-action: none;
     }
     .stage-card.can-pan { cursor: grab; }
     .stage-card.is-panning { cursor: grabbing; }
@@ -256,6 +256,19 @@ export function downloadStandaloneHtml(project) {
       e.preventDefault();
       setZoom(zoom + (e.ctrlKey ? -e.deltaY * 0.012 : -e.deltaY * 0.0022));
     }, { passive: false });
+    let pDist = 0, pZoom = 1;
+    stageCard.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 2) return;
+      pDist = Math.hypot(e.touches[1].clientX - e.touches[0].clientX, e.touches[1].clientY - e.touches[0].clientY);
+      pZoom = zoom;
+    }, { passive: true });
+    stageCard.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 2 || pDist <= 0) return;
+      e.preventDefault();
+      const d = Math.hypot(e.touches[1].clientX - e.touches[0].clientX, e.touches[1].clientY - e.touches[0].clientY);
+      setZoom(pZoom * (d / pDist));
+    }, { passive: false });
+    stageCard.addEventListener('touchend', (e) => { if (e.touches.length < 2) pDist = 0; }, { passive: true });
     stageCard.addEventListener('pointerdown', (e) => {
       if (zoom <= 1 || e.target.closest('.pin') || e.target.closest('.zoom-bar')) return;
       const sx = e.clientX, sy = e.clientY, ox = panX, oy = panY;

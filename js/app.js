@@ -20,6 +20,7 @@ import {
 import {
   buildAdminNotifyLinks,
   buildShareUrl,
+  changeTeacherPassword,
   deletePublishedProject,
   fetchAllPublishedProjects,
   fetchAllUsersForAdmin,
@@ -83,6 +84,7 @@ const state = {
   panX: 0,
   panY: 0,
   suppressNextStageClick: false,
+  hasUnsavedCloudChanges: false,
   user: null, // { uid, email, username, label, status, isAdmin, favorites } | null
   libraryTab: 'mine', // 'mine' | 'colleagues'
   cloudProjects: [],
@@ -163,6 +165,8 @@ const els = {
   btnImportJson: $('btnImportJson'),
   btnSaveLibrary: $('btnSaveLibrary'),
   btnPublish: $('btnPublish'),
+  unsavedBanner: $('unsavedBanner'),
+  btnBannerSave: $('btnBannerSave'),
 
   stageToolbar: $('stageToolbar'),
   chkShowLabels: $('chkShowLabels'),
@@ -363,6 +367,7 @@ function setView(view) {
   const isHome = view === 'home';
   els.app.classList.toggle('view-home', isHome);
   els.app.classList.toggle('view-editor', !isHome);
+  setUnsavedChanges(state.hasUnsavedCloudChanges);
   if (isHome) {
     closeInfoModal();
     renderHomeView();
@@ -467,6 +472,7 @@ function createEmptyProject() {
   const now = new Date().toISOString();
   return {
     id: generateId('proj'),
+    localOwnerUid: state.user?.uid || '',
     title: 'Ny interaktiv bild',
     subject: '',
     tags: [],
@@ -611,11 +617,23 @@ function loadProjectIntoState(project) {
   els.projectDescInput.value = state.project.description || '';
   els.chkShowLabels.checked = Boolean(state.project.showLabels);
 
+  setUnsavedChanges(false);
   renderProjectTagChips();
   refreshKnownTagSuggestions();
   resetZoom();
   setMode(state.isSharedView ? 'present' : state.mode);
   renderAll();
+}
+
+function setUnsavedChanges(dirty) {
+  state.hasUnsavedCloudChanges = Boolean(dirty);
+  if (!els.unsavedBanner) return;
+  const shouldShow =
+    state.hasUnsavedCloudChanges &&
+    state.view === 'editor' &&
+    !state.isSharedView &&
+    isApprovedUser();
+  els.unsavedBanner.classList.toggle('hidden', !shouldShow);
 }
 
 function updateAuthUi() {
@@ -669,12 +687,16 @@ async function toggleFavoriteProject(publishedId, title = '') {
 
 function scheduleSave() {
   if (state.isSharedView || !state.project) return;
-  els.saveIndicator.textContent = 'Sparar...';
+  if (state.user?.uid && !state.project.localOwnerUid) {
+    state.project.localOwnerUid = state.user.uid;
+  }
+  setUnsavedChanges(true);
+  els.saveIndicator.textContent = 'Sparar lokalt...';
   clearTimeout(state.saveTimer);
   state.saveTimer = setTimeout(async () => {
     try {
       await saveProjectLocal(state.project);
-      els.saveIndicator.textContent = 'Sparat lokalt';
+      els.saveIndicator.textContent = 'Osparad i molnet';
     } catch (err) {
       console.error(err);
       els.saveIndicator.textContent = 'Kunde inte spara';
@@ -1105,6 +1127,20 @@ function addHotspotAt(xPct, yPct) {
 function deleteSelectedHotspot() {
   const hs = getSelectedHotspot();
   if (!hs) return;
+  const hasContent = Boolean(
+    (hs.body && hs.body.trim()) ||
+      hs.image ||
+      (hs.youtubeUrl && hs.youtubeUrl.trim()) ||
+      (hs.linkUrl && hs.linkUrl.trim())
+  );
+  if (
+    hasContent &&
+    !confirm(
+      `Vill du ta bort punkten "${hs.title || 'denna punkt'}"? Text och media i punkten går inte att ångra.`
+    )
+  ) {
+    return;
+  }
   const idx = state.project.hotspots.findIndex((h) => h.id === hs.id);
   state.project.hotspots.splice(idx, 1);
   state.selectedHotspotId = state.project.hotspots[Math.max(0, idx - 1)]?.id || null;
@@ -1338,7 +1374,12 @@ async function renderLibrary() {
 }
 
 async function renderMyMaterialInto({ container, searchEl, sortEl, tagBarEl }) {
-  const localProjects = await getAllProjects();
+  const allLocalProjects = await getAllProjects();
+
+  // Tyst lånedatorskydd: visa bara lokala utkast som tillhör inloggad användare (eller äldre utan ägare)
+  const localProjects = state.user
+    ? allLocalProjects.filter((p) => !p.localOwnerUid || p.localOwnerUid === state.user.uid)
+    : allLocalProjects;
 
   // Slå ihop: (1) lokala utkast/bilder, (2) egna publicerade molnbilder, (3) stjärnmarkerade kollegabilder (favoriter ★)
   const merged = [...localProjects];
@@ -2177,17 +2218,71 @@ function openAuthModal(afterAction = null) {
   if (state.user) {
     const safeLabel = escapeHtml(state.user.label);
     els.authModalBody.innerHTML = `
-      <div class="publish-card">
+      <div class="publish-card" style="margin-bottom:0;">
         <h3>Inloggad som ${safeLabel}</h3>
         <p>
-          Dina publicerade bilder kopplas anonymt till <strong>${safeLabel}</strong>.
-          Bara du kan ändra eller ta bort dem, medan kollegor och elever kan visa dem direkt.
+          Dina bilder kopplas till <strong>${safeLabel}</strong>. Elever som öppnar en delad länk ser aldrig ditt användarnamn.
         </p>
+
+        <details class="password-details" id="changePassDetails">
+          <summary>🔑 Byt lösenord</summary>
+          <form id="changePasswordForm" class="auth-form">
+            <div>
+              <label class="field-label" for="cpCurrent">Nuvarande lösenord</label>
+              <input type="password" id="cpCurrent" class="input" autocomplete="current-password" required />
+            </div>
+            <div>
+              <label class="field-label" for="cpNew">Nytt lösenord (minst 6 tecken)</label>
+              <input type="password" id="cpNew" class="input" autocomplete="new-password" minlength="6" required />
+            </div>
+            <div>
+              <label class="field-label" for="cpConfirm">Bekräfta nytt lösenord</label>
+              <input type="password" id="cpConfirm" class="input" autocomplete="new-password" minlength="6" required />
+            </div>
+            <div id="cpErrorBox" class="auth-error hidden"></div>
+            <button type="submit" id="btnSubmitChangePass" class="btn btn-primary btn-sm">
+              Spara nytt lösenord
+            </button>
+          </form>
+        </details>
+
         <div class="publish-actions-row">
-          <button type="button" id="btnSignOutNow" class="btn btn-secondary">Logga ut / byt lärarkonto</button>
+          <button type="button" id="btnSignOutNow" class="btn btn-secondary">Logga ut / byt konto</button>
         </div>
       </div>
     `;
+
+    const cpForm = els.authModalBody.querySelector('#changePasswordForm');
+    const cpCurr = els.authModalBody.querySelector('#cpCurrent');
+    const cpNew = els.authModalBody.querySelector('#cpNew');
+    const cpConfirm = els.authModalBody.querySelector('#cpConfirm');
+    const cpErr = els.authModalBody.querySelector('#cpErrorBox');
+    const cpBtn = els.authModalBody.querySelector('#btnSubmitChangePass');
+
+    cpForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      cpErr.classList.add('hidden');
+      if (cpNew.value !== cpConfirm.value) {
+        cpErr.textContent = 'De nya lösenorden matchar inte.';
+        cpErr.classList.remove('hidden');
+        return;
+      }
+      cpBtn.disabled = true;
+      cpBtn.textContent = 'Sparar...';
+      try {
+        await changeTeacherPassword(cpCurr.value, cpNew.value);
+        cpForm.reset();
+        els.authModalBody.querySelector('#changePassDetails').open = false;
+        showToast('Ditt lösenord har bytts! ✓');
+      } catch (err) {
+        cpErr.textContent = err.message;
+        cpErr.classList.remove('hidden');
+      } finally {
+        cpBtn.disabled = false;
+        cpBtn.textContent = 'Spara nytt lösenord';
+      }
+    });
+
     els.authModalBody.querySelector('#btnSignOutNow').addEventListener('click', async () => {
       await signOutTeacher();
       els.authModalBackdrop.classList.add('hidden');
@@ -2273,11 +2368,13 @@ async function handleSaveToLibrary() {
       state.project.isDraft = res.isDraft;
       state.project.ownerUid = res.ownerUid;
       state.project.ownerLabel = res.ownerLabel;
+      state.project.localOwnerUid = state.user.uid;
       await saveProjectLocal(state.project);
       savedInCloud = true;
       isDraft = res.isDraft;
     }
 
+    setUnsavedChanges(false);
     els.saveIndicator.textContent = savedInCloud ? 'Sparat i biblioteket ✓' : 'Sparat lokalt ✓';
 
     if (savedInCloud && !isDraft) {
@@ -2391,6 +2488,9 @@ function openPublishModal() {
       <p class="muted-small" style="margin-bottom:8px;">
         Avmarkera om bilden bara ska gå att öppna via din exakta länk (t.ex. en intern karta).
       </p>
+      <div class="gdpr-publish-box">
+        Publicerade bilder kan öppnas av alla som har länken. Kontrollera att bilden inte innehåller personuppgifter eller upphovsrättsskyddat material.
+      </div>
       ${
         isLocalhost
           ? '<p class="muted-small">💡 Just nu testar du lokalt på din Mac (<code>127.0.0.1</code>). När vi lägger ut appen på GitHub Pages fungerar länken för alla i hela världen!</p>'
@@ -2453,7 +2553,10 @@ function openPublishModal() {
       state.project.isDraft = false;
       state.project.ownerUid = ownerUid;
       state.project.ownerLabel = ownerLabel;
+      state.project.localOwnerUid = ownerUid;
       await saveProjectLocal(state.project);
+      setUnsavedChanges(false);
+      els.saveIndicator.textContent = 'Publicerad ✓';
 
       renderShareBox(shareUrl);
       btn.disabled = false;
@@ -2701,6 +2804,40 @@ function bindEvents() {
       setZoom(state.zoom + step);
     },
     { passive: false }
+  );
+
+  // Tvåfingers-pinch på mobil & iPad – synkad direkt med setZoom() och procentknappen!
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1;
+  els.canvasWrapper.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!state.project?.backgroundImage || e.touches.length !== 2) return;
+      const [t1, t2] = e.touches;
+      pinchStartDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      pinchStartZoom = state.zoom;
+    },
+    { passive: true }
+  );
+  els.canvasWrapper.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!state.project?.backgroundImage || e.touches.length !== 2 || pinchStartDist <= 0) return;
+      e.preventDefault();
+      const [t1, t2] = e.touches;
+      const currDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      setZoom(pinchStartZoom * (currDist / pinchStartDist));
+    },
+    { passive: false }
+  );
+  els.canvasWrapper.addEventListener(
+    'touchend',
+    (e) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+    },
+    { passive: true }
   );
 
   // Panorera (dra runt) bilden när man är inzoomad
@@ -3167,11 +3304,20 @@ function bindEvents() {
     showToast('Biologiexemplet skapat!');
   });
 
-  // Spara-knapp & bekräftelse-modal
+  // Spara-knapp, gul banderoll & bekräftelse-modal
   els.btnSaveLibrary.addEventListener('click', handleSaveToLibrary);
+  els.btnBannerSave.addEventListener('click', handleSaveToLibrary);
   els.btnCloseSaveModal.addEventListener('click', () => els.saveModalBackdrop.classList.add('hidden'));
   els.saveModalBackdrop.addEventListener('click', (e) => {
     if (e.target === els.saveModalBackdrop) els.saveModalBackdrop.classList.add('hidden');
+  });
+
+  // Vänlig webbläsarvarning om man råkar stänga fliken med osparade ändringar
+  window.addEventListener('beforeunload', (e) => {
+    if (state.view === 'editor' && state.hasUnsavedCloudChanges && !state.isSharedView) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
   });
 
   // Publicera-modal
